@@ -330,8 +330,9 @@ fetch_artwork() {
     mkdir -p "$cache_directory"
     mkdir -p "$artwork_directory"
 
-    # refetch matches when the rom list changed since the last fetch
-    ls -A "$SDCARD_PATH/Roms/$ROM_FOLDER" | sed '/^\./d' >"$rom_file.new"
+    # refetch matches when the rom list changed since the last fetch. files
+    # NextUI hides from the rom list are not roms, so they are left out.
+    ls -A "$SDCARD_PATH/Roms/$ROM_FOLDER" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d' >"$rom_file.new"
     if [ -f "$rom_file" ] && cmp -s "$rom_file" "$rom_file.new"; then
         rm -f "$rom_file.new"
     else

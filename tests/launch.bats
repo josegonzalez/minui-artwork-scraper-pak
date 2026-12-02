@@ -248,6 +248,19 @@ media_image() {
     [ "$(last_message)" = "Copied 1 images for 1 roms" ]
 }
 
+@test "fetch_artwork does not send hidden and non-rom files to the matching server" {
+    add_rom "Advance Wars (USA).gba"
+    add_rom "map.txt"
+    add_rom "Golden Sun (USA).gba.disabled"
+    add_rom ".hidden.gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(cat "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.in.txt")" = "Advance Wars (USA).gba" ]
+}
+
 @test "fetch_artwork falls back to github and copies images" {
     add_rom "Advance Wars (USA).gba"
     add_match "Advance Wars (USA).gba" "$LIBRETRO_URL"
