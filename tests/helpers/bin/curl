@@ -1,0 +1,47 @@
+#!/bin/sh
+# Fake curl for tests.
+#
+# Requests to "$IMAGE_MATCHER_URL" return the contents of
+# "$FAKE_CURL_DIR/matcher-response", or fail when
+# "$FAKE_CURL_DIR/matcher-fail" exists.
+#
+# Other urls succeed and write a fake png when they are listed in
+# "$FAKE_CURL_DIR/available-urls", and fail otherwise.
+#
+# Every requested url is appended to "$FAKE_CURL_DIR/requests".
+
+output=""
+url=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+    -o)
+        output="$2"
+        shift
+        ;;
+    http://* | https://*)
+        url="$1"
+        ;;
+    esac
+    shift
+done
+
+echo "$url" >>"$FAKE_CURL_DIR/requests"
+
+case "$url" in
+"$IMAGE_MATCHER_URL"/*)
+    if [ -f "$FAKE_CURL_DIR/matcher-fail" ]; then
+        echo "curl: (22) The requested URL returned error: 502" >&2
+        exit 22
+    fi
+    cp "$FAKE_CURL_DIR/matcher-response" "$output"
+    exit 0
+    ;;
+esac
+
+if [ -f "$FAKE_CURL_DIR/available-urls" ] && grep -Fxq "$url" "$FAKE_CURL_DIR/available-urls"; then
+    echo "png:$url" >"$output"
+    exit 0
+fi
+
+echo "curl: (22) The requested URL returned error: 404" >&2
+exit 22

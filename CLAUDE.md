@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-MinUI Artwork Scraper is a shell script-based application packaged as a MinUI `.pak` for handheld gaming devices. It automatically downloads game artwork from the Libretro Thumbnails Server based on ROM names.
+MinUI Artwork Scraper is a shell script-based application packaged as a MinUI `.pak` for handheld gaming devices. It automatically downloads game artwork from the Libretro Thumbnails Server, the `libretro-thumbnails` GitHub repositories, or a user-configured custom host based on ROM names.
 
 ## Key Commands
 
@@ -25,11 +25,19 @@ make bump-version RELEASE_VERSION=x.x.x
 
 # Push to device via ADB
 make push PUSH_SDCARD_PATH=/mnt/SDCARD PUSH_PLATFORM=tg5040
+
+# Lint launch.sh and test helpers with shellcheck
+make lint
+
+# Run the bats test suite
+make test
 ```
 
 ### Testing
 
-To test locally, you need:
+Unit tests live in `tests/launch.bats` and use [bats](https://github.com/bats-core/bats-core). They source `launch.sh` with `ARTWORK_SCRAPER_SOURCE_ONLY=true` so functions load without running `setup_environment` or `main`, and put fake `curl`, `minui-list`, `minui-presenter`, `minui-keyboard`, and `gm` binaries from `tests/helpers/bin/` on the `PATH`.
+
+To test on a device, you need:
 
 1. A tg5040 platform device (Trimui Brick/Smart Pro) connected via ADB
 2. Run `make push` to deploy
@@ -45,7 +53,7 @@ To test locally, you need:
    - Manages UI through `minui-list` and `minui-presenter`
    - Handles artwork fetching and caching
    - API calls to matching server (`https://matching-images-is.bittersweet.rip`)
-   - Image downloading from Libretro Thumbnails Server
+   - Image downloading from the enabled thumbnail hosts (custom, Libretro, GitHub), skipping a host for the rest of a run after 3 failed downloads with no success
    - Image processing and placement in `.res` (MinUI) or `.media` (NextUI) folders
 
 2. **Remote Service Integration**
@@ -57,7 +65,7 @@ To test locally, you need:
 3. **Caching Strategy**
    - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`
    - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/`
-   - User configuration: `$USERDATA_PATH/Artwork Scraper/`
+   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`custom-host`, `libretro-host-disabled`, `github-host-disabled`)
 
 4. **Platform Detection**
    - Supports `arm` and `arm64` architectures
@@ -69,8 +77,8 @@ To test locally, you need:
 ### External Dependencies
 
 - **Matching Server API**: `https://matching-images-is.bittersweet.rip/matches/{emu_name}/{art_type}` - Returns artwork URLs for ROM names
-- **Image Source**: Libretro Thumbnails Server - Hosts the actual artwork files
-- **Platform Tools**: `minui-list`, `minui-presenter`, `gm` (GraphicsMagick) - UI and image processing
+- **Image Sources**: A custom host (same layout as the Libretro Thumbnails Server), the Libretro Thumbnails Server (`https://thumbnails.libretro.com`), and the `libretro-thumbnails` GitHub repositories (`https://raw.githubusercontent.com/libretro-thumbnails/<System_Name>/master/...`)
+- **Platform Tools**: `minui-list`, `minui-presenter`, `minui-keyboard`, `gm` (GraphicsMagick) - UI and image processing
 
 ### Key Environment Variables
 
@@ -92,12 +100,14 @@ External binaries downloaded during build:
 - `jq` (v1.7.1) - JSON processing
 - `minui-list` (v0.15.4) - Terminal UI list component
 - `minui-presenter` (v0.13.4) - Message display component
+- `minui-keyboard` (v0.11.0) - On-screen keyboard used to enter a custom thumbnail host
 - `graphicsmagick` (`gm`) - Image resizing (expected on device)
 
 ### Directory Structure
 
 - `bin/`: Platform-specific binaries (jq for ARM/ARM64)
-- `bin/{platform}/`: Platform tools (`minui-list`, `minui-presenter`, and where needed `gm`)
+- `bin/{platform}/`: Platform tools (`minui-list`, `minui-presenter`, `minui-keyboard`, and where needed `gm`)
+- `tests/`: bats tests and fake binaries in `tests/helpers/bin/`
 - `lib/tg5040/`: Shared libraries (libjpeg, libpng, libz)
 
 ### Image Processing Flow

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fake minui-presenter for tests: records each message.
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --message)
+        echo "$2" >>"$FAKE_PRESENTER_LOG"
+        shift
+        ;;
+    esac
+    shift
+done

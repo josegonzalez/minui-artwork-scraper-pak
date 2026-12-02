@@ -4,3 +4,4 @@
 .gitignore export-ignore
 Makefile export-ignore
 CLAUDE.md export-ignore
+tests export-ignore
