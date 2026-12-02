@@ -1,44 +1,75 @@
 #!/bin/sh
-set -x
 PAK_DIR="$(dirname "$0")"
 PAK_NAME="$(basename "$PAK_DIR")"
 PAK_NAME="${PAK_NAME%.*}"
-
-rm -f "$LOGS_PATH/$PAK_NAME.txt"
-exec >>"$LOGS_PATH/$PAK_NAME.txt"
-exec 2>&1
-
-echo "$0" "$@"
-cd "$PAK_DIR" || exit 1
-mkdir -p "$USERDATA_PATH/$PAK_NAME"
 
 architecture=arm
 if uname -m | grep -q '64'; then
     architecture=arm64
 fi
 
-export PATH="$PAK_DIR/bin/$architecture:$PAK_DIR/bin/$PLATFORM:$PAK_DIR/bin:$PATH"
-export LD_LIBRARY_PATH="$PAK_DIR/lib/$architecture:$PAK_DIR/lib/$PLATFORM:$PAK_DIR/lib:$LD_LIBRARY_PATH"
-export IMAGE_MATCHER_URL="https://matching-images-is.bittersweet.rip"
-export MINUI_IMAGE_WIDTH=300
+IMAGE_MATCHER_URL="${IMAGE_MATCHER_URL:-https://matching-images-is.bittersweet.rip}"
+MINUI_IMAGE_WIDTH=300
 
-if [ "$DEVICE" = "rgsp" ]; then
-    export RGXX_MODEL="RG34xx"
-fi
+# thumbnail hosts, tried in order: custom host, libretro, github
+LIBRETRO_HOST="https://thumbnails.libretro.com"
+GITHUB_HOST="https://raw.githubusercontent.com/libretro-thumbnails"
+GITHUB_BRANCH="master"
+
+# a host that fails this many downloads in a row without ever succeeding is
+# skipped for the rest of the run
+HOST_FAILURE_THRESHOLD=3
+
+setup_environment() {
+    set -x
+    rm -f "$LOGS_PATH/$PAK_NAME.txt"
+    exec >>"$LOGS_PATH/$PAK_NAME.txt"
+    exec 2>&1
+
+    echo "$0" "$@"
+    cd "$PAK_DIR" || exit 1
+    mkdir -p "$USERDATA_PATH/$PAK_NAME"
+
+    export PATH="$PAK_DIR/bin/$architecture:$PAK_DIR/bin/$PLATFORM:$PAK_DIR/bin:$PATH"
+    export LD_LIBRARY_PATH="$PAK_DIR/lib/$architecture:$PAK_DIR/lib/$PLATFORM:$PAK_DIR/lib:$LD_LIBRARY_PATH"
+
+    if [ "$DEVICE" = "rgsp" ]; then
+        export RGXX_MODEL="RG34xx"
+    fi
+}
+
+folder_has_roms() {
+    folder="$1"
+
+    for entry in "$folder"/*; do
+        if [ ! -e "$entry" ]; then
+            continue
+        fi
+
+        case "$entry" in
+        *.txt) continue ;;
+        esac
+
+        return 0
+    done
+
+    return 1
+}
 
 populate_emus_list() {
     ls -A "$SDCARD_PATH/Roms" | sort >/tmp/emus
 
     touch /tmp/emus.list
     while read -r folder; do
-        if [ -n "$(ls -A "$SDCARD_PATH/Roms/$folder" 2>/dev/null | grep -v '^\.' | grep -v '\.txt$')" ]; then
+        if folder_has_roms "$SDCARD_PATH/Roms/$folder"; then
             basename "$folder" >>/tmp/emus.list
         fi
     done </tmp/emus
     sed -i '/^[.]/d; /^APPS/d; /^PORTS/d' /tmp/emus.list
 
-    # Add Cache Management option at the top
-    echo "Cache Management" >/tmp/emus.list.tmp
+    # Add Settings and Cache Management options at the top
+    echo "Settings" >/tmp/emus.list.tmp
+    echo "Cache Management" >>/tmp/emus.list.tmp
     cat /tmp/emus.list >>/tmp/emus.list.tmp
     mv /tmp/emus.list.tmp /tmp/emus.list
 }
@@ -103,64 +134,262 @@ delete_menu() {
     return 0
 }
 
+settings_dir() {
+    echo "$USERDATA_PATH/$PAK_NAME"
+}
+
+get_custom_host() {
+    custom_host_file="$(settings_dir)/custom-host"
+    if [ -f "$custom_host_file" ]; then
+        head -n 1 "$custom_host_file"
+    fi
+}
+
+# set_custom_host saves a custom thumbnail host, or clears it when empty
+set_custom_host() {
+    value="$(printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s#/+$##')"
+    custom_host_file="$(settings_dir)/custom-host"
+
+    if [ -z "$value" ]; then
+        rm -f "$custom_host_file"
+        return 0
+    fi
+
+    case "$value" in
+    *[[:space:]]*) return 1 ;;
+    http://?* | https://?*) ;;
+    *) return 1 ;;
+    esac
+
+    mkdir -p "$(settings_dir)"
+    printf '%s\n' "$value" >"$custom_host_file"
+}
+
+is_host_enabled() {
+    host_name="$1"
+    [ ! -f "$(settings_dir)/$host_name-host-disabled" ]
+}
+
+toggle_host() {
+    host_name="$1"
+    marker="$(settings_dir)/$host_name-host-disabled"
+
+    mkdir -p "$(settings_dir)"
+    if is_host_enabled "$host_name"; then
+        touch "$marker"
+    else
+        rm -f "$marker"
+    fi
+}
+
+# enabled_hosts prints the thumbnail hosts to try, one per line, in order
+enabled_hosts() {
+    custom_host="$(get_custom_host)"
+    if [ -n "$custom_host" ]; then
+        echo "$custom_host"
+    fi
+
+    if is_host_enabled libretro && [ "$custom_host" != "$LIBRETRO_HOST" ]; then
+        echo "$LIBRETRO_HOST"
+    fi
+
+    if is_host_enabled github; then
+        echo "$GITHUB_HOST"
+    fi
+}
+
+# artwork_relative_path converts an artwork url from any thumbnail host into a
+# `<System Name>/<Named_Folder>/<file>` path, with the system name url-encoded
+artwork_relative_path() {
+    artwork_url="$1"
+
+    case "$artwork_url" in
+    "$GITHUB_HOST"/*)
+        relative_path="$(printf '%s\n' "${artwork_url#"$GITHUB_HOST"/}" | sed -nE 's#^([^/]+)/[^/]+/(Named_(Boxarts|Snaps|Titles)/[^/]+)$#\1/\2#p')"
+        system="${relative_path%%/*}"
+        if [ -z "$relative_path" ] || [ -z "$system" ]; then
+            return 1
+        fi
+        printf '%s/%s\n' "$(printf '%s' "$system" | sed 's/_/%20/g')" "${relative_path#*/}"
+        ;;
+    *)
+        relative_path="$(printf '%s\n' "$artwork_url" | sed -nE 's#^[a-z]+://.*/([^/]+)/(Named_(Boxarts|Snaps|Titles)/[^/]+)$#\1/\2#p')"
+        if [ -z "$relative_path" ]; then
+            return 1
+        fi
+        printf '%s\n' "$relative_path" | sed 's/ /%20/g'
+        ;;
+    esac
+}
+
+# host_url builds the artwork url for a relative path on a thumbnail host
+host_url() {
+    host="$1"
+    relative_path="$2"
+
+    if [ "$host" = "$GITHUB_HOST" ]; then
+        repo="$(printf '%s' "${relative_path%%/*}" | sed 's/%20/_/g; s/ /_/g')"
+        printf '%s/%s/%s/%s\n' "$GITHUB_HOST" "$repo" "$GITHUB_BRANCH" "${relative_path#*/}"
+    else
+        printf '%s/%s\n' "$host" "$relative_path"
+    fi
+}
+
+is_builtin_host_url() {
+    case "$1" in
+    "$LIBRETRO_HOST"/* | "$GITHUB_HOST"/*) return 0 ;;
+    esac
+    return 1
+}
+
+download_url() {
+    url="$1"
+    destination="$2"
+
+    if curl -fksSL --connect-timeout 10 --max-time 60 -o "$destination.tmp" "$url"; then
+        mv -f "$destination.tmp" "$destination"
+        return 0
+    fi
+
+    rm -f "$destination.tmp"
+    return 1
+}
+
+# download_artwork tries each enabled host in order, tracking per-run host
+# health in the state directory so hosts that are down are skipped
+download_artwork() {
+    destination="$1"
+    artwork_url="$2"
+    hosts_file="$3"
+    state_dir="$4"
+
+    tried_artwork_url=false
+    relative_path="$(artwork_relative_path "$artwork_url")"
+    if [ -n "$relative_path" ]; then
+        index=0
+        while IFS= read -r host; do
+            index=$((index + 1))
+            if [ -z "$host" ] || [ -f "$state_dir/$index.down" ]; then
+                continue
+            fi
+
+            url="$(host_url "$host" "$relative_path")"
+            if [ "$url" = "$artwork_url" ]; then
+                tried_artwork_url=true
+            fi
+
+            if download_url "$url" "$destination"; then
+                touch "$state_dir/$index.ok"
+                return 0
+            fi
+
+            if [ ! -f "$state_dir/$index.ok" ]; then
+                failures="$(cat "$state_dir/$index.failures" 2>/dev/null || echo 0)"
+                failures=$((failures + 1))
+                echo "$failures" >"$state_dir/$index.failures"
+                if [ "$failures" -ge "$HOST_FAILURE_THRESHOLD" ]; then
+                    echo "Skipping $host for the rest of this run after $failures failed downloads" 1>&2
+                    touch "$state_dir/$index.down"
+                fi
+            fi
+        done <"$hosts_file"
+    fi
+
+    # fall back to the url the matching server returned when it is on a host
+    # this pak does not know about, such as a mirror configured on the server
+    if [ "$tried_artwork_url" = "false" ] && ! is_builtin_host_url "$artwork_url"; then
+        if download_url "$artwork_url" "$destination"; then
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+has_matches() {
+    [ -f "$1" ] && grep -q '[^[:space:]]' "$1"
+}
+
 fetch_artwork() {
     ROM_FOLDER="$1" ART_TYPE="${2:-snap}" REFRESH_CACHE="${3:-false}"
-    rom_file="$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.in.txt"
-    artwork_file="$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.$ART_TYPE.out.txt"
+    cache_directory="$SDCARD_PATH/Artwork/.cache/matches"
+    rom_file="$cache_directory/$ROM_FOLDER.in.txt"
+    artwork_file="$cache_directory/$ROM_FOLDER.$ART_TYPE.out.txt"
+    artwork_directory="$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE"
+    hosts_file="/tmp/artwork-hosts"
+    state_dir="/tmp/artwork-host-state"
     emu_name="$(get_emu_name "$ROM_FOLDER")"
+    refresh_matches=false
 
-    mkdir -p "$SDCARD_PATH/Artwork/.cache/matches"
-    mkdir -p "$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE"
-    if [ "$REFRESH_CACHE" = "true" ] || [ ! -f "$artwork_file" ] || [ ! -s "$artwork_file" ]; then
-        ls -A "$SDCARD_PATH/Roms/$ROM_FOLDER" >"$rom_file"
+    enabled_hosts >"$hosts_file"
+    if [ ! -s "$hosts_file" ]; then
+        show_message "No thumbnail hosts enabled" 4
+        return 1
+    fi
 
-        curl -fksSL -X POST -H "Content-Type: text/plain" \
+    mkdir -p "$cache_directory"
+    mkdir -p "$artwork_directory"
+
+    # refetch matches when the rom list changed since the last fetch
+    ls -A "$SDCARD_PATH/Roms/$ROM_FOLDER" | sed '/^\./d' >"$rom_file.new"
+    if [ -f "$rom_file" ] && cmp -s "$rom_file" "$rom_file.new"; then
+        rm -f "$rom_file.new"
+    else
+        mv -f "$rom_file.new" "$rom_file"
+        refresh_matches=true
+    fi
+
+    if [ "$REFRESH_CACHE" = "true" ] || [ "$refresh_matches" = "true" ] || ! has_matches "$artwork_file"; then
+        if ! curl -fksSL --connect-timeout 10 --max-time 120 -X POST -H "Content-Type: text/plain" \
             --data-binary "@$rom_file" \
             -o "$artwork_file" \
-            "$IMAGE_MATCHER_URL/matches/$emu_name/$ART_TYPE"
-        if [ $? -ne 0 ]; then
+            "$IMAGE_MATCHER_URL/matches/$emu_name/$ART_TYPE"; then
+            rm -f "$artwork_file"
+            show_message "Unable to reach the artwork matching server" 4
             return 1
         fi
 
         sync
     fi
 
-    # add a newline to the end of this for proper parsing
-    echo >>"$artwork_file"
+    if ! has_matches "$artwork_file"; then
+        rm -f "$artwork_file"
+        show_message "No artwork matches found for $ROM_FOLDER" 4
+        return 1
+    fi
 
-    download_count=0
-    total_count="$(wc -l <"$artwork_file")"
-    rom_count="$(wc -l <"$rom_file")"
+    rm -rf "$state_dir"
+    mkdir -p "$state_dir"
+
+    processed_count=0
+    failed_count=0
+    match_count="$(grep -c '[^[:space:]]' "$artwork_file")"
+    rom_count="$(wc -l <"$rom_file" | tr -d ' ')"
     show_message "Ensuring artwork is cached" forever
-    while read -r line; do
-        # if the line is empty, skip it
-        if [ -z "$line" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+        rom_name="$(printf '%s\n' "$line" | cut -f1)"
+        artwork_url="$(printf '%s\n' "$line" | cut -f2)"
+        if [ -z "$line" ] || [ -z "$rom_name" ] || [ -z "$artwork_url" ]; then
             continue
         fi
 
-        rom_name="$(echo "$line" | cut -f1)"
-        artwork_url="$(echo "$line" | cut -f2)"
-
-        if [ -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE/$rom_name.png" ] && [ "$REFRESH_CACHE" = "false" ]; then
-            download_count=$((download_count + 1))
+        processed_count=$((processed_count + 1))
+        destination="$artwork_directory/$rom_name.png"
+        if [ -f "$destination" ] && [ "$REFRESH_CACHE" = "false" ]; then
             continue
         fi
 
-        curl -fksSL -X GET -H "Content-Type: text/plain" \
-            -o "$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE/$rom_name.png" \
-            "$artwork_url"
-        if [ $? -ne 0 ]; then
-            show_message "Failed to download $rom_name image" forever
-            continue
+        if ! download_artwork "$destination" "$artwork_url" "$hosts_file" "$state_dir"; then
+            echo "Failed to download $rom_name image" 1>&2
+            failed_count=$((failed_count + 1))
         fi
 
-        download_count=$((download_count + 1))
-        iteration=$((download_count % 10))
-        if [ "$iteration" -eq 0 ]; then
-            show_message "Downloaded $download_count/$total_count" forever
+        if [ $((processed_count % 10)) -eq 0 ]; then
+            show_message "Downloaded $processed_count/$match_count" forever
         fi
     done <"$artwork_file"
 
+    rm -rf "$state_dir"
     sync
 
     is_nextui=false
@@ -177,31 +406,39 @@ fetch_artwork() {
         image_folder="media"
     fi
 
-    show_message "Copying $download_count images to '$ROM_FOLDER' .$image_folder folder" forever
-    while read -r line; do
-        if [ -z "$line" ]; then
-            continue
-        fi
-
-        rom_name="$(echo "$line" | cut -f1)"
+    show_message "Copying images to '$ROM_FOLDER' .$image_folder folder" forever
+    copied_count=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        rom_name="$(printf '%s\n' "$line" | cut -f1)"
         filename="${rom_name%.*}"
         if [ -z "$rom_name" ] || [ -z "$filename" ]; then
             continue
         fi
 
-        mkdir -p "$base_directory/.$image_folder/"
-        if [ "$is_nextui" = "true" ]; then
-            cp -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE/$rom_name.png" "$base_directory/.$image_folder/$filename.png"
-        else
-            gm convert "$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE/$rom_name.png" -resize "$MINUI_IMAGE_WIDTH" "$base_directory/.$image_folder/$rom_name.png"
+        source="$artwork_directory/$rom_name.png"
+        if [ ! -f "$source" ]; then
+            continue
         fi
 
-        echo "$rom_name"
+        mkdir -p "$base_directory/.$image_folder/"
+        if [ "$is_nextui" = "true" ]; then
+            if cp -f "$source" "$base_directory/.$image_folder/$filename.png"; then
+                copied_count=$((copied_count + 1))
+            fi
+        else
+            if gm convert "$source" -resize "$MINUI_IMAGE_WIDTH" "$base_directory/.$image_folder/$rom_name.png"; then
+                copied_count=$((copied_count + 1))
+            fi
+        fi
     done <"$artwork_file"
 
     sync
 
-    show_message "Copied $download_count images for $rom_count roms" 4
+    message="Copied $copied_count images for $rom_count roms"
+    if [ "$failed_count" -gt 0 ]; then
+        message="$message ($failed_count failed)"
+    fi
+    show_message "$message" 4
 }
 
 get_emu_name() {
@@ -410,6 +647,69 @@ EOF
     return 0
 }
 
+host_status() {
+    if is_host_enabled "$1"; then
+        echo "enabled"
+    else
+        echo "disabled"
+    fi
+}
+
+edit_custom_host() {
+    rm -f /tmp/keyboard-output
+
+    killall minui-presenter >/dev/null 2>&1 || true
+    if ! minui-keyboard --disable-auto-sleep --title "Custom thumbnail host" --initial-value "$(get_custom_host)" --write-location /tmp/keyboard-output; then
+        return 1
+    fi
+
+    value="$(cat /tmp/keyboard-output 2>/dev/null)"
+    if ! set_custom_host "$value"; then
+        show_message "Invalid host, it must start with http:// or https://" 3
+        return 1
+    fi
+
+    if [ -n "$(get_custom_host)" ]; then
+        show_message "Custom host saved" 2
+    else
+        show_message "Custom host cleared" 2
+    fi
+    return 0
+}
+
+settings_menu() {
+    while true; do
+        custom_host="$(get_custom_host)"
+        {
+            echo "Custom host: ${custom_host:-none}"
+            echo "Libretro host: $(host_status libretro)"
+            echo "GitHub host: $(host_status github)"
+        } >/tmp/settings.list
+
+        killall minui-presenter >/dev/null 2>&1 || true
+        if ! minui-list --disable-auto-sleep --item-key "settings" --file "/tmp/settings.list" --format text --cancel-text "BACK" --title "Thumbnail Hosts" --write-location /tmp/settings-output --write-value state; then
+            rm -f /tmp/settings.list /tmp/settings-output
+            return 0
+        fi
+
+        output="$(cat /tmp/settings-output)"
+        selected_index="$(echo "$output" | jq -r '.selected')"
+        selection="$(echo "$output" | jq -r ".settings[$selected_index].name")"
+
+        case "$selection" in
+        "Custom host:"*)
+            edit_custom_host
+            ;;
+        "Libretro host:"*)
+            toggle_host libretro
+            ;;
+        "GitHub host:"*)
+            toggle_host github
+            ;;
+        esac
+    done
+}
+
 cleanup() {
     rm -f /tmp/stay_awake
     rm -f /tmp/emus
@@ -423,6 +723,11 @@ cleanup() {
     rm -f /tmp/confirm-output
     rm -f /tmp/images.list
     rm -f /tmp/images-output
+    rm -f /tmp/settings.list
+    rm -f /tmp/settings-output
+    rm -f /tmp/keyboard-output
+    rm -f /tmp/artwork-hosts
+    rm -rf /tmp/artwork-host-state
     killall minui-presenter >/dev/null 2>&1 || true
 }
 
@@ -451,9 +756,15 @@ main() {
         return 1
     fi
 
+    if ! command -v minui-keyboard >/dev/null 2>&1; then
+        show_message "minui-keyboard not found" 2
+        return 1
+    fi
+
     chmod +x "$PAK_DIR/bin/$architecture/jq"
     chmod +x "$PAK_DIR/bin/$PLATFORM/minui-list"
     chmod +x "$PAK_DIR/bin/$PLATFORM/minui-presenter"
+    chmod +x "$PAK_DIR/bin/$PLATFORM/minui-keyboard"
 
     while true; do
         main_screen
@@ -469,6 +780,11 @@ main() {
 
         if [ -z "$selection" ]; then
             show_message "No selection made" forever
+            continue
+        fi
+
+        if [ "$selection" = "Settings" ]; then
+            settings_menu
             continue
         fi
 
@@ -508,4 +824,8 @@ main() {
     done
 }
 
-main "$@"
+# set ARTWORK_SCRAPER_SOURCE_ONLY to load the functions without running the pak
+if [ -z "$ARTWORK_SCRAPER_SOURCE_ONLY" ]; then
+    setup_environment "$@"
+    main "$@"
+fi

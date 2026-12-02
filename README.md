@@ -1,6 +1,6 @@
 # minui-artwork-scraper.pak
 
-A MinUI app that scrapes artwork from the [Libretro Thumbnails Server](https://thumbnails.libretro.com/) for your MinUI or NextUI device.
+A MinUI app that scrapes artwork from the [Libretro Thumbnails Server](https://thumbnails.libretro.com/), the [`libretro-thumbnails`](https://github.com/libretro-thumbnails) GitHub repositories, or a custom host for your MinUI or NextUI device.
 
 ## Requirements
 
@@ -27,9 +27,11 @@ Use the correct platform for your device.
 > [!IMPORTANT]
 > If the zip file was not extracted correctly, the pak may show up under `Tools > Artwork`. Rename the folder to `Artwork Scraper.pak` to fix this.
 
-Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of emulator folders with roms inside will be populated, with a "Cache Management" option at the top. Selecting an emulator and choosing an option to download artwork will hit a [remote server](https://matching-images-is.bittersweet.rip) running the [`libretro-image-matching-server`](https://github.com/josegonzalez/libretro-image-matching-server) codebase for matching rom names to images, which will be cached to disk for later usage. Once the cache is populated, all the matched will be downloaded and moved into the correct folder for either MinUI or NextUI.
+Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of emulator folders with roms inside will be populated, with "Settings" and "Cache Management" options at the top. Selecting an emulator and choosing an option to download artwork will hit a [remote server](https://matching-images-is.bittersweet.rip) running the [`libretro-image-matching-server`](https://github.com/josegonzalez/libretro-image-matching-server) codebase for matching rom names to images, which will be cached to disk for later usage. Once the cache is populated, all the matched will be downloaded and moved into the correct folder for either MinUI or NextUI.
 
-- Images are downloaded from the [Libretro Thumbnails Server](https://thumbnails.libretro.com/) and cached locally to an `Artwork` directory.
+- Images are downloaded from the enabled thumbnail hosts (see [Thumbnail hosts](#thumbnail-hosts)) and cached locally to an `Artwork` directory.
+- Matches are fetched again when roms are added to or removed from an emulator folder.
+- If the remote server finds no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt asks the server again.
 - By default, `snap` (image screenshots) are the art type downloaded, but `title` and `boxart` can also be used.
 - Images are copied from the `Artwork` directory cache to the `.media` (NextUI) or `.res` (MinUI) folder.
 - Matching is currently performed on a remote server to increase the likelihood of an image download regardless of your game names, but will occasionally be incorrect. In such cases, you may delete the image manually in the correct `.media` (NextUI) or `.res` (MinUI) folder.
@@ -38,6 +40,24 @@ Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of em
 
 > [!WARNING]
 > Please note that it is currently not possible to exit out of the scraping process once it has started. You may need to power down your device to force-exit scraping.
+
+### Thumbnail hosts
+
+Images are downloaded from the following hosts, in order, until one of them has the image:
+
+1. A custom host, if one is set.
+2. The official [Libretro Thumbnails Server](https://thumbnails.libretro.com/).
+3. The [`libretro-thumbnails`](https://github.com/libretro-thumbnails) GitHub repositories.
+
+A custom host must use the same layout as the Libretro Thumbnails Server: `<host>/<System Name>/<Named_Boxarts|Named_Snaps|Named_Titles>/<file>.png`. For example, if the custom host is `https://example.com/thumbnails`, boxart for a GBA game is downloaded from `https://example.com/thumbnails/Nintendo - Game Boy Advance/Named_Boxarts/<file>.png`.
+
+The hosts can be changed from `Settings > Thumbnail Hosts`:
+
+- **Custom host**: Opens an on-screen keyboard to set the custom host. It must start with `http://` or `https://`. Saving an empty value clears it.
+- **Libretro host**: Enables or disables the Libretro Thumbnails Server.
+- **GitHub host**: Enables or disables the `libretro-thumbnails` GitHub repositories.
+
+If a host fails three downloads in a row without downloading any image, it is skipped for the rest of that scrape. Hosts are tried again on the next scrape, so the Libretro Thumbnails Server is used again automatically once it is back online. As of this writing, the Libretro Thumbnails Server is offline (see [libretro-thumbnails#174](https://github.com/libretro-thumbnails/libretro-thumbnails/issues/174)), and images are downloaded from GitHub.
 
 ### Cache Management
 
@@ -50,6 +70,18 @@ The "Cache Management" option appears at the top of the emulator list and allows
 ### Debug Logging
 
 Debug logs will be written to the `$SDCARD_PATH/.userdata/$PLATFORM/logs/` folder.
+
+## Development
+
+Tests are written with [bats](https://github.com/bats-core/bats-core) and the shell script is linted with [shellcheck](https://www.shellcheck.net/).
+
+```shell
+# lint launch.sh and the test helpers
+make lint
+
+# run the test suite
+make test
+```
 
 ## H700 UI Compatibility
 
