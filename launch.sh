@@ -14,7 +14,8 @@ MINUI_IMAGE_WIDTH=300
 # thumbnail hosts, tried in order: custom host, libretro, github
 LIBRETRO_HOST="https://thumbnails.libretro.com"
 GITHUB_HOST="https://raw.githubusercontent.com/libretro-thumbnails"
-GITHUB_BRANCH="master"
+# HEAD is each repository's default branch, as some use master and others main
+GITHUB_BRANCH="HEAD"
 
 # a host that fails this many downloads in a row without ever succeeding is
 # skipped for the rest of the run

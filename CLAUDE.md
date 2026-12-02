@@ -77,7 +77,7 @@ To test on a device, you need:
 ### External Dependencies
 
 - **Matching Server API**: `https://matching-images-is.bittersweet.rip/matches/{emu_name}/{art_type}` - Returns artwork URLs for ROM names
-- **Image Sources**: A custom host (same layout as the Libretro Thumbnails Server), the Libretro Thumbnails Server (`https://thumbnails.libretro.com`), and the `libretro-thumbnails` GitHub repositories (`https://raw.githubusercontent.com/libretro-thumbnails/<System_Name>/master/...`)
+- **Image Sources**: A custom host (same layout as the Libretro Thumbnails Server), the Libretro Thumbnails Server (`https://thumbnails.libretro.com`), and the `libretro-thumbnails` GitHub repositories (`https://raw.githubusercontent.com/libretro-thumbnails/<System_Name>/HEAD/...`)
 - **Platform Tools**: `minui-list`, `minui-presenter`, `minui-keyboard`, `gm` (GraphicsMagick) - UI and image processing
 
 ### Key Environment Variables

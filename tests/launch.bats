@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 LIBRETRO_URL="https://thumbnails.libretro.com/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
-GITHUB_URL="https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/master/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
+GITHUB_URL="https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Game_Boy_Advance/HEAD/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
 CUSTOM_URL="https://mirror.example.com/thumbnails/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
 RELATIVE_PATH="Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
 ROM_FOLDER="Game Boy Advance (GBA)"
@@ -292,7 +292,7 @@ media_image() {
         add_rom "$game.gba"
         url="$LIBRETRO_HOST/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/$game.png"
         add_match "$game.gba" "$url"
-        make_available "$GITHUB_HOST/Nintendo_-_Game_Boy_Advance/master/Named_Boxarts/$game.png"
+        make_available "$GITHUB_HOST/Nintendo_-_Game_Boy_Advance/HEAD/Named_Boxarts/$game.png"
     done
 
     run fetch_artwork "$ROM_FOLDER" boxart
