@@ -1,0 +1,19 @@
+#!/bin/sh
+# Fake minui-keyboard for tests: writes "$FAKE_KEYBOARD_VALUE" to the write
+# location and exits with "$FAKE_KEYBOARD_EXIT" (default 0).
+write_location=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --write-location)
+        write_location="$2"
+        shift
+        ;;
+    esac
+    shift
+done
+
+exit_code="${FAKE_KEYBOARD_EXIT:-0}"
+if [ "$exit_code" -eq 0 ] && [ -n "$write_location" ]; then
+    printf '%s\n' "$FAKE_KEYBOARD_VALUE" >"$write_location"
+fi
+exit "$exit_code"

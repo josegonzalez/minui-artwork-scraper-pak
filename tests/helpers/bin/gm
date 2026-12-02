@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fake GraphicsMagick for tests: `gm convert SOURCE ... DESTINATION` copies
+# SOURCE to DESTINATION.
+shift
+source="$1"
+for destination; do :; done
+cp "$source" "$destination"

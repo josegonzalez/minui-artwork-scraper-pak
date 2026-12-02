@@ -1,0 +1,37 @@
+#!/bin/sh
+# Fake minui-list for tests.
+#
+# Each call consumes the first line of "$FAKE_LIST_SELECTIONS": either an item
+# index to select, or "cancel" (also used when no selections are left).
+file=""
+item_key=""
+write_location=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --file)
+        file="$2"
+        shift
+        ;;
+    --item-key)
+        item_key="$2"
+        shift
+        ;;
+    --write-location)
+        write_location="$2"
+        shift
+        ;;
+    esac
+    shift
+done
+
+selection="$(head -n 1 "$FAKE_LIST_SELECTIONS" 2>/dev/null)"
+sed -i.bak '1d' "$FAKE_LIST_SELECTIONS" 2>/dev/null
+rm -f "$FAKE_LIST_SELECTIONS.bak"
+
+if [ -z "$selection" ] || [ "$selection" = "cancel" ]; then
+    exit 2
+fi
+
+jq -R -s --arg key "$item_key" --argjson selected "$selection" \
+    '{selected: $selected, ($key): (split("\n") | map(select(length > 0)) | map({name: .}))}' \
+    "$file" >"$write_location"
