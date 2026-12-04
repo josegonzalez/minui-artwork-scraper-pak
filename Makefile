@@ -18,6 +18,7 @@ CA_BUNDLE_VERSION := 2026-12-03
 CA_BUNDLE_SHA256 := e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12
 
 clean:
+	rm -f bin/*/artwork-matcher || true
 	rm -f bin/*/jq || true
 	rm -f bin/*/jq.LICENSE || true
 	rm -f bin/*/minui-list || true
@@ -25,7 +26,7 @@ clean:
 	rm -f bin/*/minui-keyboard || true
 	rm -f certs/cacert.pem || true
 
-build: $(foreach platform,$(PLATFORMS),bin/$(platform)/minui-list bin/$(platform)/minui-presenter bin/$(platform)/minui-keyboard) $(foreach arch,$(ARCHITECTURES),bin/$(arch)/jq) certs/cacert.pem
+build: $(foreach platform,$(PLATFORMS),bin/$(platform)/minui-list bin/$(platform)/minui-presenter bin/$(platform)/minui-keyboard) $(foreach arch,$(ARCHITECTURES),bin/$(arch)/artwork-matcher bin/$(arch)/jq) certs/cacert.pem
 
 bin/h700/minui-list:
 	mkdir -p bin/h700
@@ -56,6 +57,14 @@ bin/tg5050/minui-keyboard:
 	mkdir -p bin/tg5050
 	curl -f -o bin/tg5050/minui-keyboard -sSL https://github.com/josegonzalez/minui-keyboard/releases/download/$(MINUI_KEYBOARD_VERSION)/minui-keyboard-tg5050-nextui
 	chmod +x bin/tg5050/minui-keyboard
+
+GO_FILES := go.mod $(shell find cmd internal -name '*.go')
+
+bin/arm/artwork-matcher: $(GO_FILES)
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w" -o $@ ./cmd/artwork-matcher
+
+bin/arm64/artwork-matcher: $(GO_FILES)
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o $@ ./cmd/artwork-matcher
 
 bin/arm/jq:
 	mkdir -p bin/arm
@@ -89,9 +98,11 @@ certs/cacert.pem:
 	mv certs/cacert.pem.tmp certs/cacert.pem
 
 lint:
+	go vet ./...
 	shellcheck --severity=warning launch.sh tests/helpers/bin/*
 
 test:
+	go test ./...
 	bats tests
 
 release: build

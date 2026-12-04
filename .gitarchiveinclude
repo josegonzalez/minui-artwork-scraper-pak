@@ -1,3 +1,5 @@
+bin/arm/artwork-matcher
+bin/arm64/artwork-matcher
 bin/arm/jq
 bin/arm/jq.LICENSE
 bin/arm64/jq

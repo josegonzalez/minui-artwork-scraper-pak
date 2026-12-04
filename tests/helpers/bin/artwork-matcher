@@ -1,0 +1,30 @@
+#!/bin/sh
+# Fake artwork-matcher for tests.
+#
+# Writes the contents of "$FAKE_MATCHER_DIR/response" as matches, prints the contents
+# of "$FAKE_MATCHER_DIR/message", and exits with the code in
+# "$FAKE_MATCHER_DIR/exit-code". Each of these files is optional.
+#
+# The arguments of every call are appended to "$FAKE_MATCHER_DIR/calls", and the hosts
+# of the last call are copied to "$FAKE_MATCHER_DIR/hosts".
+
+echo "$*" >>"$FAKE_MATCHER_DIR/calls"
+
+output=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+    -output) output="$2" ;;
+    -hosts) cp "$2" "$FAKE_MATCHER_DIR/hosts" ;;
+    esac
+    shift 2
+done
+
+if [ -f "$FAKE_MATCHER_DIR/response" ]; then
+    cp "$FAKE_MATCHER_DIR/response" "$output"
+fi
+if [ -f "$FAKE_MATCHER_DIR/message" ]; then
+    cat "$FAKE_MATCHER_DIR/message"
+fi
+if [ -f "$FAKE_MATCHER_DIR/exit-code" ]; then
+    exit "$(cat "$FAKE_MATCHER_DIR/exit-code")"
+fi

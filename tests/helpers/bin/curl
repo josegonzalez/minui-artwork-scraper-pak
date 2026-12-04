@@ -1,14 +1,10 @@
 #!/bin/sh
 # Fake curl for tests.
 #
-# Requests to "$IMAGE_MATCHER_URL" return the contents of
-# "$FAKE_CURL_DIR/matcher-response", or fail when
-# "$FAKE_CURL_DIR/matcher-fail" exists.
-#
-# Other urls succeed and write a fake png when they are listed in
+# Urls succeed and write a fake png when they are listed in
 # "$FAKE_CURL_DIR/available-urls", and fail otherwise.
 #
-# Other urls fail their certificate check when "$FAKE_CURL_DIR/certificate-fail"
+# They fail their certificate check when "$FAKE_CURL_DIR/certificate-fail"
 # exists.
 #
 # Every requested url is appended to "$FAKE_CURL_DIR/requests", and the arguments
@@ -32,17 +28,6 @@ while [ $# -gt 0 ]; do
 done
 
 echo "$url" >>"$FAKE_CURL_DIR/requests"
-
-case "$url" in
-"$IMAGE_MATCHER_URL"/*)
-    if [ -f "$FAKE_CURL_DIR/matcher-fail" ]; then
-        echo "curl: (22) The requested URL returned error: 502" >&2
-        exit 22
-    fi
-    cp "$FAKE_CURL_DIR/matcher-response" "$output"
-    exit 0
-    ;;
-esac
 
 if [ -f "$FAKE_CURL_DIR/certificate-fail" ]; then
     echo "curl: (60) SSL certificate problem: certificate is not yet valid" >&2
