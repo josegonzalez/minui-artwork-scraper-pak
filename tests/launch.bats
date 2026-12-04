@@ -388,6 +388,39 @@ media_image() {
     [ "$(grep -c "^$IMAGE_MATCHER_URL" "$FAKE_CURL_DIR/requests")" -eq 4 ]
 }
 
+@test "fetch_artwork checks certificates" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(grep -vc -e "--cacert $CA_BUNDLE" "$FAKE_CURL_DIR/arguments")" -eq 0 ]
+}
+
+@test "fetch_artwork reports a wrong clock when certificate checks fail" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    touch "$FAKE_CURL_DIR/certificate-fail"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -ne 0 ]
+    [ "$(last_message)" = "Secure connection failed, check the date and time" ]
+}
+
+@test "fetch_artwork does not blame the clock for a custom host certificate" {
+    set_custom_host "https://mirror.example.com/thumbnails"
+    toggle_host libretro
+    toggle_host github
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$CUSTOM_URL"
+    touch "$FAKE_CURL_DIR/certificate-fail"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 0 images for 1 roms (1 failed)" ]
+}
+
 @test "fetch_artwork resizes images for minui" {
     export PLATFORM="tg5040"
     add_rom "Advance Wars (USA).gba"

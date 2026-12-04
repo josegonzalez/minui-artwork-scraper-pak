@@ -3,3 +3,4 @@ bin/*
 !bin/.gitkeep
 res/fonts/*
 !res/fonts/.gitkeep
+certs/cacert.pem

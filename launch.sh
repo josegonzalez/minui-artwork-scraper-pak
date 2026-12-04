@@ -11,6 +11,9 @@ fi
 IMAGE_MATCHER_URL="${IMAGE_MATCHER_URL:-https://matching-images-is.bittersweet.rip}"
 MINUI_IMAGE_WIDTH=300
 
+# the certificates https connections are checked against
+CA_BUNDLE="$PAK_DIR/certs/cacert.pem"
+
 # thumbnail hosts, tried in order: custom host, libretro, github
 LIBRETRO_HOST="https://thumbnails.libretro.com"
 GITHUB_HOST="https://raw.githubusercontent.com/libretro-thumbnails"
@@ -20,6 +23,9 @@ GITHUB_BRANCH="HEAD"
 # a host that fails this many downloads in a row without ever succeeding is
 # skipped for the rest of the run
 HOST_FAILURE_THRESHOLD=3
+
+# the exit code of curl when a certificate check fails
+CURL_CERTIFICATE_ERROR=60
 
 setup_environment() {
     set -x
@@ -247,13 +253,15 @@ download_url() {
     url="$1"
     destination="$2"
 
-    if curl -fksSL --connect-timeout 10 --max-time 60 -o "$destination.tmp" "$url"; then
+    curl -fsSL --cacert "$CA_BUNDLE" --connect-timeout 10 --max-time 60 -o "$destination.tmp" "$url"
+    exit_code=$?
+    if [ "$exit_code" -eq 0 ]; then
         mv -f "$destination.tmp" "$destination"
         return 0
     fi
 
     rm -f "$destination.tmp"
-    return 1
+    return "$exit_code"
 }
 
 # download_artwork tries each enabled host in order, tracking per-run host
@@ -279,9 +287,17 @@ download_artwork() {
                 tried_artwork_url=true
             fi
 
-            if download_url "$url" "$destination"; then
+            download_url "$url" "$destination"
+            exit_code=$?
+            if [ "$exit_code" -eq 0 ]; then
                 touch "$state_dir/$index.ok"
                 return 0
+            fi
+
+            # the built-in hosts have valid certificates, so a failed check
+            # usually means the device clock is wrong
+            if [ "$exit_code" -eq "$CURL_CERTIFICATE_ERROR" ] && is_builtin_host_url "$url"; then
+                touch "$state_dir/certificate-error"
             fi
 
             if [ ! -f "$state_dir/$index.ok" ]; then
@@ -342,7 +358,7 @@ fetch_artwork() {
     fi
 
     if [ "$REFRESH_CACHE" = "true" ] || ! has_matches "$artwork_file"; then
-        if ! curl -fksSL --connect-timeout 10 --max-time 120 -X POST -H "Content-Type: text/plain" \
+        if ! curl -fsSL --cacert "$CA_BUNDLE" --connect-timeout 10 --max-time 120 -X POST -H "Content-Type: text/plain" \
             --data-binary "@$rom_file" \
             -o "$artwork_file" \
             "$IMAGE_MATCHER_URL/matches/$emu_name/$ART_TYPE"; then
@@ -391,6 +407,11 @@ fetch_artwork() {
         fi
     done <"$artwork_file"
 
+    clock_error=false
+    if [ -f "$state_dir/certificate-error" ] && ! ls "$state_dir"/*.ok >/dev/null 2>&1; then
+        clock_error=true
+    fi
+
     rm -rf "$state_dir"
     sync
 
@@ -435,6 +456,11 @@ fetch_artwork() {
     done <"$artwork_file"
 
     sync
+
+    if [ "$clock_error" = "true" ]; then
+        show_message "Secure connection failed, check the date and time" 4
+        return 1
+    fi
 
     message="Copied $copied_count images for $rom_count roms"
     if [ "$failed_count" -gt 0 ]; then

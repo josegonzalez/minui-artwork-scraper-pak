@@ -51,6 +51,8 @@ Images are downloaded from the following hosts, in order, until one of them has 
 
 A custom host must use the same layout as the Libretro Thumbnails Server: `<host>/<System Name>/<Named_Boxarts|Named_Snaps|Named_Titles>/<file>.png`. For example, if the custom host is `https://example.com/thumbnails`, boxart for a GBA game is downloaded from `https://example.com/thumbnails/Nintendo - Game Boy Advance/Named_Boxarts/<file>.png`.
 
+Certificates are checked for every `https://` host, including a custom host. A custom host with a self-signed certificate must be set as `http://` instead. If a "Secure connection failed" message is shown, check that the date and time on the device are correct.
+
 The hosts can be changed from `Settings > Thumbnail Hosts`:
 
 - **Custom host**: Opens an on-screen keyboard to set the custom host. It must start with `http://` or `https://`. Saving an empty value clears it.
