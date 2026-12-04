@@ -375,6 +375,19 @@ media_image() {
     [ "$(last_message)" = "Copied 1 images for 2 roms" ]
 }
 
+@test "fetch_artwork refetches the matches of every art type when the rom list changes" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    run fetch_artwork "$ROM_FOLDER" snap
+
+    add_rom "Golden Sun (USA).gba"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    run fetch_artwork "$ROM_FOLDER" snap
+    [ "$(grep -c "^$IMAGE_MATCHER_URL" "$FAKE_CURL_DIR/requests")" -eq 4 ]
+}
+
 @test "fetch_artwork resizes images for minui" {
     export PLATFORM="tg5040"
     add_rom "Advance Wars (USA).gba"

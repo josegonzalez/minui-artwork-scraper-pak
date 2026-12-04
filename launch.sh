@@ -320,7 +320,6 @@ fetch_artwork() {
     hosts_file="/tmp/artwork-hosts"
     state_dir="/tmp/artwork-host-state"
     emu_name="$(get_emu_name "$ROM_FOLDER")"
-    refresh_matches=false
 
     enabled_hosts >"$hosts_file"
     if [ ! -s "$hosts_file" ]; then
@@ -331,17 +330,18 @@ fetch_artwork() {
     mkdir -p "$cache_directory"
     mkdir -p "$artwork_directory"
 
-    # refetch matches when the rom list changed since the last fetch. files
-    # NextUI hides from the rom list are not roms, so they are left out.
+    # drop the matches of every art type when the rom list changed since the last
+    # fetch, as they share the rom list. files NextUI hides from the rom list are
+    # not roms, so they are left out.
     ls -A "$SDCARD_PATH/Roms/$ROM_FOLDER" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d' >"$rom_file.new"
     if [ -f "$rom_file" ] && cmp -s "$rom_file" "$rom_file.new"; then
         rm -f "$rom_file.new"
     else
         mv -f "$rom_file.new" "$rom_file"
-        refresh_matches=true
+        rm -f "$cache_directory/$ROM_FOLDER."*.out.txt
     fi
 
-    if [ "$REFRESH_CACHE" = "true" ] || [ "$refresh_matches" = "true" ] || ! has_matches "$artwork_file"; then
+    if [ "$REFRESH_CACHE" = "true" ] || ! has_matches "$artwork_file"; then
         if ! curl -fksSL --connect-timeout 10 --max-time 120 -X POST -H "Content-Type: text/plain" \
             --data-binary "@$rom_file" \
             -o "$artwork_file" \
