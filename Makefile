@@ -68,13 +68,13 @@ bin/arm64/artwork-matcher: $(GO_FILES)
 
 bin/arm/jq:
 	mkdir -p bin/arm
+	curl -f -o bin/arm/jq.LICENSE -sSL https://raw.githubusercontent.com/jqlang/jq/refs/tags/jq-$(JQ_VERSION)/COPYING
 	curl -f -o bin/arm/jq -sSL https://github.com/jqlang/jq/releases/download/jq-$(JQ_VERSION)/jq-linux-armhf
-	curl -sSL -o bin/arm/jq.LICENSE "https://raw.githubusercontent.com/jqlang/jq/refs/heads/$(JQ_VERSION)/COPYING"
 
 bin/arm64/jq:
 	mkdir -p bin/arm64
+	curl -f -o bin/arm64/jq.LICENSE -sSL https://raw.githubusercontent.com/jqlang/jq/refs/tags/jq-$(JQ_VERSION)/COPYING
 	curl -f -o bin/arm64/jq -sSL https://github.com/jqlang/jq/releases/download/jq-$(JQ_VERSION)/jq-linux-arm64
-	curl -sSL -o bin/arm64/jq.LICENSE "https://raw.githubusercontent.com/jqlang/jq/refs/heads/$(JQ_VERSION)/COPYING"
 
 bin/%/minui-list:
 	mkdir -p bin/$*
