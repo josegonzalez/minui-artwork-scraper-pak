@@ -1,3 +1,5 @@
+bin/arm/artwork-matcher
+bin/arm64/artwork-matcher
 bin/arm/jq
 bin/arm/jq.LICENSE
 bin/arm64/jq
@@ -14,3 +16,4 @@ bin/tg5040/minui-keyboard
 bin/tg5050/minui-list
 bin/tg5050/minui-presenter
 bin/tg5050/minui-keyboard
+certs/cacert.pem

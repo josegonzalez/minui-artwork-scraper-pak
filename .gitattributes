@@ -5,3 +5,6 @@
 Makefile export-ignore
 CLAUDE.md export-ignore
 tests export-ignore
+cmd export-ignore
+internal export-ignore
+go.mod export-ignore
