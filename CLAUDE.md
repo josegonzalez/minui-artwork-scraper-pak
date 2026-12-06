@@ -55,6 +55,7 @@ To test on a device, you need:
    - Runs `artwork-matcher` to match ROMs to artwork
    - Image downloading from the enabled thumbnail hosts (custom, Libretro, GitHub), skipping a host for the rest of a run after 3 failed downloads with no success
    - Image processing and placement in `.res` (MinUI) or `.media` (NextUI) folders
+   - PICO-8 folders (tagged `P8`, `PICO` or `PICO8`) get a "Copy Cart Images" action instead, which copies `.p8.png` carts unchanged as their own artwork without matching or downloading
 
 2. **artwork-matcher** (`cmd/artwork-matcher`) - Go binary, standard library only, ported from `libretro-image-matching-server`
    - `internal/matcher`: matches ROM filenames to thumbnail names
@@ -123,6 +124,7 @@ To test on a device, you need:
 5. Copies/scales images to appropriate folders:
    - MinUI: `.res/` folders with 300px width scaling
    - NextUI: `.media/` folders without scaling
+6. PICO-8 folders skip steps 3-4: each `.p8.png` cart (or the `.p8.png` beside a `.p8` text cart) is copied unchanged to `.res/` or `.media/`
 
 ### Configuration
 

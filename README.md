@@ -41,6 +41,15 @@ Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of em
 > [!WARNING]
 > Please note that it is currently not possible to exit out of the scraping process once it has started. You may need to power down your device to force-exit scraping.
 
+### PICO-8
+
+PICO-8 carts saved as `.p8.png` files are already images of the cart, so they are copied over as their own artwork instead of being downloaded. Emulator folders tagged `(P8)`, `(PICO)` or `(PICO8)` offer a single "Copy Cart Images" option in place of the download options.
+
+- Each `.p8.png` cart is copied unchanged to the `.media` (NextUI) or `.res` (MinUI) folder. Cart images are not resized on MinUI.
+- A text cart (`.p8`) uses the `.p8.png` cart of the same name beside it, if there is one, and is skipped otherwise.
+- Existing artwork is replaced each time, so changed carts update their images.
+- No thumbnail hosts are used, so this works without a network connection.
+
 ### Thumbnail hosts
 
 Images are downloaded from the following hosts, in order, until one of them has the image:
