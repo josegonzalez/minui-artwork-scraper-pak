@@ -8,8 +8,10 @@ if uname -m | grep -q '64'; then
     architecture=arm64
 fi
 
-IMAGE_MATCHER_URL="${IMAGE_MATCHER_URL:-https://matching-images-is.bittersweet.rip}"
 MINUI_IMAGE_WIDTH=300
+
+# the certificates https connections are checked against
+CA_BUNDLE="$PAK_DIR/certs/cacert.pem"
 
 # thumbnail hosts, tried in order: custom host, libretro, github
 LIBRETRO_HOST="https://thumbnails.libretro.com"
@@ -20,6 +22,12 @@ GITHUB_BRANCH="HEAD"
 # a host that fails this many downloads in a row without ever succeeding is
 # skipped for the rest of the run
 HOST_FAILURE_THRESHOLD=3
+
+# the exit code of curl when a certificate check fails
+CURL_CERTIFICATE_ERROR=60
+
+# the exit code of artwork-matcher when some matches may be missing
+MATCHER_INCOMPLETE=3
 
 setup_environment() {
     set -x
@@ -146,21 +154,31 @@ get_custom_host() {
     fi
 }
 
+# forget_matches makes every emulator match again on its next scrape
+forget_matches() {
+    rm -f "$SDCARD_PATH/Artwork/.cache/matches/"*.out.txt
+}
+
 # set_custom_host saves a custom thumbnail host, or clears it when empty
 set_custom_host() {
     value="$(printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s#/+$##')"
     custom_host_file="$(settings_dir)/custom-host"
 
+    case "$value" in
+    *[[:space:]]*) return 1 ;;
+    "" | http://?* | https://?*) ;;
+    *) return 1 ;;
+    esac
+
+    if [ "$value" = "$(get_custom_host)" ]; then
+        return 0
+    fi
+
+    forget_matches
     if [ -z "$value" ]; then
         rm -f "$custom_host_file"
         return 0
     fi
-
-    case "$value" in
-    *[[:space:]]*) return 1 ;;
-    http://?* | https://?*) ;;
-    *) return 1 ;;
-    esac
 
     mkdir -p "$(settings_dir)"
     printf '%s\n' "$value" >"$custom_host_file"
@@ -175,6 +193,7 @@ toggle_host() {
     host_name="$1"
     marker="$(settings_dir)/$host_name-host-disabled"
 
+    forget_matches
     mkdir -p "$(settings_dir)"
     if is_host_enabled "$host_name"; then
         touch "$marker"
@@ -196,6 +215,23 @@ enabled_hosts() {
 
     if is_host_enabled github; then
         echo "$GITHUB_HOST"
+    fi
+}
+
+# listing_hosts prints the thumbnail hosts to list artwork from, one per line, in
+# order. github is listed before libretro, unlike when downloading images.
+listing_hosts() {
+    custom_host="$(get_custom_host)"
+    if [ -n "$custom_host" ]; then
+        echo "$custom_host"
+    fi
+
+    if is_host_enabled github; then
+        echo "$GITHUB_HOST"
+    fi
+
+    if is_host_enabled libretro && [ "$custom_host" != "$LIBRETRO_HOST" ]; then
+        echo "$LIBRETRO_HOST"
     fi
 }
 
@@ -247,13 +283,15 @@ download_url() {
     url="$1"
     destination="$2"
 
-    if curl -fksSL --connect-timeout 10 --max-time 60 -o "$destination.tmp" "$url"; then
+    curl -fsSL --cacert "$CA_BUNDLE" --connect-timeout 10 --max-time 60 -o "$destination.tmp" "$url"
+    exit_code=$?
+    if [ "$exit_code" -eq 0 ]; then
         mv -f "$destination.tmp" "$destination"
         return 0
     fi
 
     rm -f "$destination.tmp"
-    return 1
+    return "$exit_code"
 }
 
 # download_artwork tries each enabled host in order, tracking per-run host
@@ -264,7 +302,6 @@ download_artwork() {
     hosts_file="$3"
     state_dir="$4"
 
-    tried_artwork_url=false
     relative_path="$(artwork_relative_path "$artwork_url")"
     if [ -n "$relative_path" ]; then
         index=0
@@ -275,13 +312,17 @@ download_artwork() {
             fi
 
             url="$(host_url "$host" "$relative_path")"
-            if [ "$url" = "$artwork_url" ]; then
-                tried_artwork_url=true
-            fi
-
-            if download_url "$url" "$destination"; then
+            download_url "$url" "$destination"
+            exit_code=$?
+            if [ "$exit_code" -eq 0 ]; then
                 touch "$state_dir/$index.ok"
                 return 0
+            fi
+
+            # the built-in hosts have valid certificates, so a failed check
+            # usually means the device clock is wrong
+            if [ "$exit_code" -eq "$CURL_CERTIFICATE_ERROR" ] && is_builtin_host_url "$url"; then
+                touch "$state_dir/certificate-error"
             fi
 
             if [ ! -f "$state_dir/$index.ok" ]; then
@@ -294,14 +335,6 @@ download_artwork() {
                 fi
             fi
         done <"$hosts_file"
-    fi
-
-    # fall back to the url the matching server returned when it is on a host
-    # this pak does not know about, such as a mirror configured on the server
-    if [ "$tried_artwork_url" = "false" ] && ! is_builtin_host_url "$artwork_url"; then
-        if download_url "$artwork_url" "$destination"; then
-            return 0
-        fi
     fi
 
     return 1
@@ -320,7 +353,6 @@ fetch_artwork() {
     hosts_file="/tmp/artwork-hosts"
     state_dir="/tmp/artwork-host-state"
     emu_name="$(get_emu_name "$ROM_FOLDER")"
-    refresh_matches=false
 
     enabled_hosts >"$hosts_file"
     if [ ! -s "$hosts_file" ]; then
@@ -331,24 +363,39 @@ fetch_artwork() {
     mkdir -p "$cache_directory"
     mkdir -p "$artwork_directory"
 
-    # refetch matches when the rom list changed since the last fetch. files
-    # NextUI hides from the rom list are not roms, so they are left out.
+    # drop the matches of every art type when the rom list changed since the last
+    # fetch, as they share the rom list. files NextUI hides from the rom list are
+    # not roms, so they are left out.
     ls -A "$SDCARD_PATH/Roms/$ROM_FOLDER" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d' >"$rom_file.new"
     if [ -f "$rom_file" ] && cmp -s "$rom_file" "$rom_file.new"; then
         rm -f "$rom_file.new"
     else
         mv -f "$rom_file.new" "$rom_file"
-        refresh_matches=true
+        rm -f "$cache_directory/$ROM_FOLDER."*.out.txt
     fi
 
-    if [ "$REFRESH_CACHE" = "true" ] || [ "$refresh_matches" = "true" ] || ! has_matches "$artwork_file"; then
-        if ! curl -fksSL --connect-timeout 10 --max-time 120 -X POST -H "Content-Type: text/plain" \
-            --data-binary "@$rom_file" \
-            -o "$artwork_file" \
-            "$IMAGE_MATCHER_URL/matches/$emu_name/$ART_TYPE"; then
-            rm -f "$artwork_file"
-            show_message "Unable to reach the artwork matching server" 4
+    if [ "$REFRESH_CACHE" = "true" ] || ! has_matches "$artwork_file"; then
+        # new matches are only saved when complete, so that the next run tries again
+        rm -f "$artwork_file"
+        new_matches="/tmp/artwork-matches"
+        rm -f "$new_matches"
+        listing_hosts >"$hosts_file.listing"
+        matcher_message="$(artwork-matcher -tag "$emu_name" -type "$ART_TYPE" \
+            -roms "$rom_file" -hosts "$hosts_file.listing" -output "$new_matches" \
+            -cache "$SDCARD_PATH/Artwork/.cache/listings" -cacert "$CA_BUNDLE" \
+            -token "$(settings_dir)/github-token")"
+        exit_code=$?
+        if [ "$exit_code" -eq 0 ]; then
+            mv -f "$new_matches" "$artwork_file"
+        elif [ "$exit_code" -eq "$MATCHER_INCOMPLETE" ]; then
+            artwork_file="$new_matches"
+        else
+            show_message "${matcher_message:-Unable to match artwork}" 4
             return 1
+        fi
+
+        if [ -n "$matcher_message" ]; then
+            show_message "$matcher_message" 4
         fi
 
         sync
@@ -390,6 +437,11 @@ fetch_artwork() {
             show_message "Downloaded $processed_count/$match_count" forever
         fi
     done <"$artwork_file"
+
+    clock_error=false
+    if [ -f "$state_dir/certificate-error" ] && ! ls "$state_dir"/*.ok >/dev/null 2>&1; then
+        clock_error=true
+    fi
 
     rm -rf "$state_dir"
     sync
@@ -435,6 +487,11 @@ fetch_artwork() {
     done <"$artwork_file"
 
     sync
+
+    if [ "$clock_error" = "true" ]; then
+        show_message "Secure connection failed, check the date and time" 4
+        return 1
+    fi
 
     message="Copied $copied_count images for $rom_count roms"
     if [ "$failed_count" -gt 0 ]; then
@@ -590,7 +647,7 @@ delete_single_image() {
 
 clear_url_cache() {
     show_message "Clearing URL cache..." forever
-    rm -rf "$SDCARD_PATH/Artwork/.cache/matches"
+    rm -rf "$SDCARD_PATH/Artwork/.cache/matches" "$SDCARD_PATH/Artwork/.cache/listings"
     sync
     show_message "URL cache cleared" 2
 }
@@ -679,6 +736,38 @@ edit_custom_host() {
     return 0
 }
 
+github_token_status() {
+    if [ -s "$(settings_dir)/github-token" ]; then
+        echo "set"
+    else
+        echo "none"
+    fi
+}
+
+# edit_github_token saves a github token, or clears it when empty. every command is
+# logged, so the token is only moved between files and never held in a variable.
+edit_github_token() {
+    token_file="$(settings_dir)/github-token"
+    rm -f /tmp/keyboard-output
+
+    killall minui-presenter >/dev/null 2>&1 || true
+    if ! minui-keyboard --disable-auto-sleep --title "GitHub token" --write-location /tmp/keyboard-output; then
+        return 1
+    fi
+
+    mkdir -p "$(settings_dir)"
+    tr -d '[:space:]' </tmp/keyboard-output >"$token_file"
+    rm -f /tmp/keyboard-output
+
+    if [ -s "$token_file" ]; then
+        show_message "GitHub token saved" 2
+    else
+        rm -f "$token_file"
+        show_message "GitHub token cleared" 2
+    fi
+    return 0
+}
+
 settings_menu() {
     while true; do
         custom_host="$(get_custom_host)"
@@ -686,6 +775,7 @@ settings_menu() {
             echo "Custom host: ${custom_host:-none}"
             echo "Libretro host: $(host_status libretro)"
             echo "GitHub host: $(host_status github)"
+            echo "GitHub token: $(github_token_status)"
         } >/tmp/settings.list
 
         killall minui-presenter >/dev/null 2>&1 || true
@@ -708,6 +798,9 @@ settings_menu() {
         "GitHub host:"*)
             toggle_host github
             ;;
+        "GitHub token:"*)
+            edit_github_token
+            ;;
         esac
     done
 }
@@ -729,6 +822,8 @@ cleanup() {
     rm -f /tmp/settings-output
     rm -f /tmp/keyboard-output
     rm -f /tmp/artwork-hosts
+    rm -f /tmp/artwork-hosts.listing
+    rm -f /tmp/artwork-matches
     rm -rf /tmp/artwork-host-state
     killall minui-presenter >/dev/null 2>&1 || true
 }
@@ -763,6 +858,12 @@ main() {
         return 1
     fi
 
+    if ! command -v artwork-matcher >/dev/null 2>&1; then
+        show_message "artwork-matcher not found" 2
+        return 1
+    fi
+
+    chmod +x "$PAK_DIR/bin/$architecture/artwork-matcher"
     chmod +x "$PAK_DIR/bin/$architecture/jq"
     chmod +x "$PAK_DIR/bin/$PLATFORM/minui-list"
     chmod +x "$PAK_DIR/bin/$PLATFORM/minui-presenter"

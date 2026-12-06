@@ -27,14 +27,14 @@ Use the correct platform for your device.
 > [!IMPORTANT]
 > If the zip file was not extracted correctly, the pak may show up under `Tools > Artwork`. Rename the folder to `Artwork Scraper.pak` to fix this.
 
-Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of emulator folders with roms inside will be populated, with "Settings" and "Cache Management" options at the top. Selecting an emulator and choosing an option to download artwork will hit a [remote server](https://matching-images-is.bittersweet.rip) running the [`libretro-image-matching-server`](https://github.com/josegonzalez/libretro-image-matching-server) codebase for matching rom names to images, which will be cached to disk for later usage. Once the cache is populated, all the matched will be downloaded and moved into the correct folder for either MinUI or NextUI.
+Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of emulator folders with roms inside will be populated, with "Settings" and "Cache Management" options at the top. Selecting an emulator and choosing an option to download artwork will match rom names to images on the device, and the matches will be cached to disk for later usage. Once the cache is populated, all the matched images will be downloaded and moved into the correct folder for either MinUI or NextUI.
 
 - Images are downloaded from the enabled thumbnail hosts (see [Thumbnail hosts](#thumbnail-hosts)) and cached locally to an `Artwork` directory.
-- Matches are fetched again when roms are added to or removed from an emulator folder.
-- If the remote server finds no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt asks the server again.
+- Roms are matched again when they are added to or removed from an emulator folder, and when the thumbnail hosts are changed.
+- If there are no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt matches the roms again.
 - By default, `snap` (image screenshots) are the art type downloaded, but `title` and `boxart` can also be used.
 - Images are copied from the `Artwork` directory cache to the `.media` (NextUI) or `.res` (MinUI) folder.
-- Matching is currently performed on a remote server to increase the likelihood of an image download regardless of your game names, but will occasionally be incorrect. In such cases, you may delete the image manually in the correct `.media` (NextUI) or `.res` (MinUI) folder.
+- Rom names do not need to be the same as image names, but matches will occasionally be incorrect. In such cases, you may delete the image manually in the correct `.media` (NextUI) or `.res` (MinUI) folder.
 - NextUI will scale images appropriately for the screen in software.
 - MinUI does not perform image scaling, and image scaling is performed during the copy step using `graphicsmagick`.
 
@@ -51,6 +51,8 @@ Images are downloaded from the following hosts, in order, until one of them has 
 
 A custom host must use the same layout as the Libretro Thumbnails Server: `<host>/<System Name>/<Named_Boxarts|Named_Snaps|Named_Titles>/<file>.png`. For example, if the custom host is `https://example.com/thumbnails`, boxart for a GBA game is downloaded from `https://example.com/thumbnails/Nintendo - Game Boy Advance/Named_Boxarts/<file>.png`.
 
+Certificates are checked for every `https://` host, including a custom host. A custom host with a self-signed certificate must be set as `http://` instead. If a "Secure connection failed" message is shown, check that the date and time on the device are correct.
+
 The hosts can be changed from `Settings > Thumbnail Hosts`:
 
 - **Custom host**: Opens an on-screen keyboard to set the custom host. It must start with `http://` or `https://`. Saving an empty value clears it.
@@ -59,11 +61,25 @@ The hosts can be changed from `Settings > Thumbnail Hosts`:
 
 If a host fails three downloads in a row without downloading any image, it is skipped for the rest of that scrape. Hosts are tried again on the next scrape, so the Libretro Thumbnails Server is used again automatically once it is back online. As of this writing, the Libretro Thumbnails Server is offline (see [libretro-thumbnails#174](https://github.com/libretro-thumbnails/libretro-thumbnails/issues/174)), and images are downloaded from GitHub.
 
+### Matching
+
+The list of images for a system is fetched from the first of these hosts that has one, and cached for a day:
+
+1. The custom host, if one is set. It must serve a directory listing for each folder. Roms are only matched to the images it lists.
+2. The `libretro-thumbnails` GitHub repositories.
+3. The Libretro Thumbnails Server.
+
+Disabled hosts are skipped. A custom host that does not serve directory listings can still be used to download images, as long as the GitHub or Libretro host is enabled for matching.
+
+The titles of arcade roms with short names, such as `sf2.zip`, are downloaded from the [`libretro-database`](https://github.com/libretro/libretro-database) GitHub repository, even when the GitHub host is disabled.
+
+GitHub allows 60 requests for image lists per hour. To raise that limit, set a GitHub token from `Settings > GitHub token`, or save it on the SD card as `.userdata/$PLATFORM/Artwork Scraper/github-token`. The token does not need any permissions. Saving an empty value clears it.
+
 ### Cache Management
 
 The "Cache Management" option appears at the top of the emulator list and allows you to manage the cached data:
 
-- **Clear URL cache only**: Removes the cached mappings between ROM names and artwork URLs. This forces the scraper to re-query the remote server for matches.
+- **Clear URL cache only**: Removes the cached mappings between ROM names and artwork URLs, along with the cached image lists. This forces the scraper to match ROM names again.
 - **Clear image cache only**: Removes all downloaded artwork images while preserving the URL mappings. This is useful if you want to re-download images without re-matching.
 - **Clear all cache**: Removes both URL mappings and downloaded images, giving you a fresh start.
 
@@ -73,10 +89,13 @@ Debug logs will be written to the `$SDCARD_PATH/.userdata/$PLATFORM/logs/` folde
 
 ## Development
 
-Tests are written with [bats](https://github.com/bats-core/bats-core) and the shell script is linted with [shellcheck](https://www.shellcheck.net/).
+Roms are matched by `artwork-matcher`, a [Go](https://go.dev/) binary in `cmd/artwork-matcher`. Go is required to build the pak and to run the tests. The shell script is tested with [bats](https://github.com/bats-core/bats-core) and linted with [shellcheck](https://www.shellcheck.net/).
 
 ```shell
-# lint launch.sh and the test helpers
+# build artwork-matcher and download the other binaries
+make build
+
+# lint the go code, launch.sh and the test helpers
 make lint
 
 # run the test suite

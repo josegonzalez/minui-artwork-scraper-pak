@@ -11,14 +11,14 @@ setup() {
     export USERDATA_PATH="$BATS_TEST_TMPDIR/userdata"
     export LOGS_PATH="$BATS_TEST_TMPDIR/logs"
     export PLATFORM="h700"
-    export IMAGE_MATCHER_URL="https://matcher.test"
+    export FAKE_MATCHER_DIR="$BATS_TEST_TMPDIR/matcher"
     export FAKE_CURL_DIR="$BATS_TEST_TMPDIR/curl"
     export FAKE_PRESENTER_LOG="$BATS_TEST_TMPDIR/presenter.log"
     export FAKE_LIST_SELECTIONS="$BATS_TEST_TMPDIR/list-selections"
     export PATH="$BATS_TEST_DIRNAME/helpers/bin:$PATH"
     unset IS_NEXT SHARED_USERDATA_PATH FAKE_KEYBOARD_VALUE FAKE_KEYBOARD_EXIT
 
-    mkdir -p "$SDCARD_PATH/Roms/$ROM_FOLDER" "$USERDATA_PATH" "$LOGS_PATH" "$FAKE_CURL_DIR"
+    mkdir -p "$SDCARD_PATH/Roms/$ROM_FOLDER" "$USERDATA_PATH" "$LOGS_PATH" "$FAKE_CURL_DIR" "$FAKE_MATCHER_DIR"
     touch "$FAKE_PRESENTER_LOG"
 
     ARTWORK_SCRAPER_SOURCE_ONLY=true
@@ -28,7 +28,7 @@ setup() {
 }
 
 teardown() {
-    rm -f /tmp/artwork-hosts /tmp/settings.list /tmp/settings-output /tmp/keyboard-output
+    rm -f /tmp/artwork-hosts /tmp/artwork-hosts.listing /tmp/artwork-matches /tmp/settings.list /tmp/settings-output /tmp/keyboard-output
     rm -rf /tmp/artwork-host-state
 }
 
@@ -36,9 +36,9 @@ add_rom() {
     touch "$SDCARD_PATH/Roms/$ROM_FOLDER/$1"
 }
 
-# add_match ROM_NAME URL adds a line to the fake matching server response
+# add_match ROM_NAME URL adds a line to the matches of the fake artwork-matcher
 add_match() {
-    printf '%s\t%s\n' "$1" "$2" >>"$FAKE_CURL_DIR/matcher-response"
+    printf '%s\t%s\n' "$1" "$2" >>"$FAKE_MATCHER_DIR/response"
 }
 
 make_available() {
@@ -50,7 +50,15 @@ last_message() {
 }
 
 image_requests() {
-    grep -v "^$IMAGE_MATCHER_URL" "$FAKE_CURL_DIR/requests" || true
+    cat "$FAKE_CURL_DIR/requests"
+}
+
+matcher_calls() {
+    wc -l <"$FAKE_MATCHER_DIR/calls" | tr -d ' '
+}
+
+saved_matches() {
+    echo "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.$1.out.txt"
 }
 
 artwork_cache() {
@@ -64,6 +72,17 @@ media_image() {
 @test "get_emu_name extracts the tag from the rom folder" {
     run get_emu_name "$ROM_FOLDER"
     [ "$output" = "GBA" ]
+}
+
+@test "listing_hosts lists github before libretro" {
+    set_custom_host "https://mirror.example.com"
+    run listing_hosts
+    [ "$output" = "$(printf '%s\n' "https://mirror.example.com" "$GITHUB_HOST" "$LIBRETRO_HOST")" ]
+
+    toggle_host github
+    set_custom_host "$LIBRETRO_HOST"
+    run listing_hosts
+    [ "$output" = "$LIBRETRO_HOST" ]
 }
 
 @test "artwork_relative_path handles libretro urls" {
@@ -201,6 +220,48 @@ media_image() {
     [ -f "$USERDATA_PATH/$PAK_NAME/github-host-disabled" ]
 }
 
+@test "changing the hosts forgets saved matches" {
+    mkdir -p "$SDCARD_PATH/Artwork/.cache/matches"
+
+    touch "$(saved_matches boxart)"
+    set_custom_host "https://mirror.example.com"
+    [ ! -f "$(saved_matches boxart)" ]
+
+    touch "$(saved_matches boxart)"
+    set_custom_host "https://mirror.example.com"
+    run set_custom_host "invalid"
+    [ -f "$(saved_matches boxart)" ]
+
+    toggle_host github
+    [ ! -f "$(saved_matches boxart)" ]
+}
+
+@test "edit_github_token saves and clears the token without logging it" {
+    export FAKE_KEYBOARD_VALUE=" ghp_secret "
+    log="$(
+        exec 2>&1
+        set -x
+        edit_github_token
+        github_token_status
+    )"
+    [ "$(cat "$USERDATA_PATH/$PAK_NAME/github-token")" = "ghp_secret" ]
+    [ "$(last_message)" = "GitHub token saved" ]
+    [ ! -f /tmp/keyboard-output ]
+    [[ "$log" == *"minui-keyboard"* ]]
+    [[ "$log" != *"ghp_secret"* ]]
+
+    export FAKE_KEYBOARD_VALUE=""
+    run edit_github_token
+    [ "$(last_message)" = "GitHub token cleared" ]
+    [ ! -f "$USERDATA_PATH/$PAK_NAME/github-token" ]
+}
+
+@test "clear_url_cache removes matches and listings" {
+    mkdir -p "$SDCARD_PATH/Artwork/.cache/matches" "$SDCARD_PATH/Artwork/.cache/listings"
+    run clear_url_cache
+    [ -z "$(ls "$SDCARD_PATH/Artwork/.cache")" ]
+}
+
 @test "fetch_artwork reports when no hosts are enabled" {
     toggle_host libretro
     toggle_host github
@@ -212,19 +273,20 @@ media_image() {
     [ ! -f "$FAKE_CURL_DIR/requests" ]
 }
 
-@test "fetch_artwork reports an unreachable matching server" {
+@test "fetch_artwork reports why matching failed" {
     add_rom "Advance Wars (USA).gba"
-    touch "$FAKE_CURL_DIR/matcher-fail"
+    echo 1 >"$FAKE_MATCHER_DIR/exit-code"
+    echo "GitHub request limit reached" >"$FAKE_MATCHER_DIR/message"
 
     run fetch_artwork "$ROM_FOLDER" boxart
     [ "$status" -ne 0 ]
-    [ "$(last_message)" = "Unable to reach the artwork matching server" ]
+    [ "$(last_message)" = "GitHub request limit reached" ]
     [ ! -f "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.boxart.out.txt" ]
 }
 
 @test "fetch_artwork reports empty matches and does not cache them" {
     add_rom "Advance Wars (USA).gba"
-    touch "$FAKE_CURL_DIR/matcher-response"
+    touch "$FAKE_MATCHER_DIR/response"
 
     run fetch_artwork "$ROM_FOLDER" boxart
     [ "$status" -ne 0 ]
@@ -232,7 +294,7 @@ media_image() {
     [ ! -f "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.boxart.out.txt" ]
 
     run fetch_artwork "$ROM_FOLDER" boxart
-    [ "$(grep -c "^$IMAGE_MATCHER_URL" "$FAKE_CURL_DIR/requests")" -eq 2 ]
+    [ "$(matcher_calls)" -eq 2 ]
 }
 
 @test "fetch_artwork refetches a cached match file that only holds a newline" {
@@ -248,7 +310,7 @@ media_image() {
     [ "$(last_message)" = "Copied 1 images for 1 roms" ]
 }
 
-@test "fetch_artwork does not send hidden and non-rom files to the matching server" {
+@test "fetch_artwork does not match hidden and non-rom files" {
     add_rom "Advance Wars (USA).gba"
     add_rom "map.txt"
     add_rom "Golden Sun (USA).gba.disabled"
@@ -322,19 +384,7 @@ media_image() {
     [ ! -f "$(media_image B)" ]
 }
 
-@test "fetch_artwork tries a server-returned custom mirror url last" {
-    mirror_url="https://server-mirror.example.com/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Advance%20Wars%20%28USA%29.png"
-    add_rom "Advance Wars (USA).gba"
-    add_match "Advance Wars (USA).gba" "$mirror_url"
-    make_available "$mirror_url"
-
-    run fetch_artwork "$ROM_FOLDER" boxart
-    [ "$status" -eq 0 ]
-    [ "$(image_requests)" = "$(printf '%s\n%s\n%s' "$LIBRETRO_URL" "$GITHUB_URL" "$mirror_url")" ]
-    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
-}
-
-@test "fetch_artwork does not use a disabled host returned by the server" {
+@test "fetch_artwork does not use a disabled host that was matched" {
     toggle_host libretro
     add_rom "Advance Wars (USA).gba"
     add_match "Advance Wars (USA).gba" "$LIBRETRO_URL"
@@ -371,8 +421,97 @@ media_image() {
     add_rom "Golden Sun (USA).gba"
     run fetch_artwork "$ROM_FOLDER" boxart
     [ "$status" -eq 0 ]
-    [ "$(grep -c "^$IMAGE_MATCHER_URL" "$FAKE_CURL_DIR/requests")" -eq 2 ]
+    [ "$(matcher_calls)" -eq 2 ]
     [ "$(last_message)" = "Copied 1 images for 2 roms" ]
+}
+
+@test "fetch_artwork refetches the matches of every art type when the rom list changes" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    run fetch_artwork "$ROM_FOLDER" snap
+
+    add_rom "Golden Sun (USA).gba"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    run fetch_artwork "$ROM_FOLDER" snap
+    [ "$(matcher_calls)" -eq 4 ]
+}
+
+@test "fetch_artwork checks certificates" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(grep -vc -e "--cacert $CA_BUNDLE" "$FAKE_CURL_DIR/arguments")" -eq 0 ]
+}
+
+@test "fetch_artwork reports a wrong clock when certificate checks fail" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    touch "$FAKE_CURL_DIR/certificate-fail"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -ne 0 ]
+    [ "$(last_message)" = "Secure connection failed, check the date and time" ]
+}
+
+@test "fetch_artwork does not blame the clock for a custom host certificate" {
+    set_custom_host "https://mirror.example.com/thumbnails"
+    toggle_host libretro
+    toggle_host github
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$CUSTOM_URL"
+    touch "$FAKE_CURL_DIR/certificate-fail"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 0 images for 1 roms (1 failed)" ]
+}
+
+@test "fetch_artwork uses incomplete matches without saving them" {
+    echo 3 >"$FAKE_MATCHER_DIR/exit-code"
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+    [ ! -f "$(saved_matches boxart)" ]
+}
+
+@test "fetch_artwork shows the message of successful matching" {
+    echo "The GitHub token was rejected" >"$FAKE_MATCHER_DIR/message"
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    grep -q "The GitHub token was rejected" "$FAKE_PRESENTER_LOG"
+    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+}
+
+@test "fetch_artwork works with the real artwork-matcher" {
+    mkdir -p "$BATS_TEST_TMPDIR/bin" "$SDCARD_PATH/Artwork/.cache/listings"
+    (cd "$BATS_TEST_DIRNAME/.." && go build -o "$BATS_TEST_TMPDIR/bin/artwork-matcher" ./cmd/artwork-matcher)
+    export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+    CA_BUNDLE=""
+
+    # a cached listing, so that nothing is fetched
+    printf '%s\t%s\n' "Advance Wars (USA)" "$GITHUB_URL" \
+        >"$SDCARD_PATH/Artwork/.cache/listings/raw.githubusercontent.com_libretro-thumbnails.Nintendo - Game Boy Advance.Named_Boxarts.txt"
+    add_rom "Advance Wars (U) [!].gba"
+    add_rom "Unknown Game.gba"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 1 images for 2 roms" ]
+    [ "$(cat "$(media_image "Advance Wars (U) [!]")")" = "png:$GITHUB_URL" ]
 }
 
 @test "fetch_artwork resizes images for minui" {

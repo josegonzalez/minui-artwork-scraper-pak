@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-MinUI Artwork Scraper is a shell script-based application packaged as a MinUI `.pak` for handheld gaming devices. It automatically downloads game artwork from the Libretro Thumbnails Server, the `libretro-thumbnails` GitHub repositories, or a user-configured custom host based on ROM names.
+MinUI Artwork Scraper is a shell script-based application, with a Go binary for matching, packaged as a MinUI `.pak` for handheld gaming devices. It automatically downloads game artwork from the Libretro Thumbnails Server, the `libretro-thumbnails` GitHub repositories, or a user-configured custom host based on ROM names.
 
 ## Key Commands
 
@@ -14,7 +14,7 @@ MinUI Artwork Scraper is a shell script-based application packaged as a MinUI `.
 # Clean build artifacts
 make clean
 
-# Download required binaries (jq, minui-list, minui-presenter)
+# Build artwork-matcher and download the other binaries and the CA bundle
 make build
 
 # Create a distributable zip package
@@ -26,16 +26,16 @@ make bump-version RELEASE_VERSION=x.x.x
 # Push to device via ADB
 make push PUSH_SDCARD_PATH=/mnt/SDCARD PUSH_PLATFORM=tg5040
 
-# Lint launch.sh and test helpers with shellcheck
+# Vet the Go code, and lint launch.sh and test helpers with shellcheck
 make lint
 
-# Run the bats test suite
+# Run the Go and bats test suites
 make test
 ```
 
 ### Testing
 
-Unit tests live in `tests/launch.bats` and use [bats](https://github.com/bats-core/bats-core). They source `launch.sh` with `ARTWORK_SCRAPER_SOURCE_ONLY=true` so functions load without running `setup_environment` or `main`, and put fake `curl`, `minui-list`, `minui-presenter`, `minui-keyboard`, and `gm` binaries from `tests/helpers/bin/` on the `PATH`.
+Go tests live beside the code in `cmd/` and `internal/`. Shell tests live in `tests/launch.bats` and use [bats](https://github.com/bats-core/bats-core). They source `launch.sh` with `ARTWORK_SCRAPER_SOURCE_ONLY=true` so functions load without running `setup_environment` or `main`, and put fake `artwork-matcher`, `curl`, `minui-list`, `minui-presenter`, `minui-keyboard`, and `gm` binaries from `tests/helpers/bin/` on the `PATH`.
 
 To test on a device, you need:
 
@@ -52,20 +52,21 @@ To test on a device, you need:
    - Sets up environment variables and paths
    - Manages UI through `minui-list` and `minui-presenter`
    - Handles artwork fetching and caching
-   - API calls to matching server (`https://matching-images-is.bittersweet.rip`)
+   - Runs `artwork-matcher` to match ROMs to artwork
    - Image downloading from the enabled thumbnail hosts (custom, Libretro, GitHub), skipping a host for the rest of a run after 3 failed downloads with no success
    - Image processing and placement in `.res` (MinUI) or `.media` (NextUI) folders
 
-2. **Remote Service Integration**
-   - Uses `https://matching-images-is.bittersweet.rip` for fuzzy ROM name matching
-   - Service endpoint: `POST /matches/{emu_name}/{art_type}`
-   - Input: List of ROM filenames
-   - Output: Tab-delimited file with ROM name to artwork URL mappings
+2. **artwork-matcher** (`cmd/artwork-matcher`) - Go binary, standard library only, ported from `libretro-image-matching-server`
+   - `internal/matcher`: matches ROM filenames to thumbnail names
+   - `internal/source`: lists thumbnails from the custom, GitHub and Libretro hosts, and caches the listings
+   - Output: Tab-delimited file with ROM name to artwork URL mappings. Messages for the user go to stdout, logs to stderr
+   - Exit codes: 0 complete, 1 no listing available, 2 invalid usage, 3 some matches may be missing (used for the run, but not cached)
 
 3. **Caching Strategy**
-   - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`
+   - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`, cleared when the thumbnail hosts change
+   - Thumbnail listings: `$SDCARD_PATH/Artwork/.cache/listings/`, fetched again after a day
    - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/`
-   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`custom-host`, `libretro-host-disabled`, `github-host-disabled`)
+   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`). `launch.sh` runs with `set -x`, so never put the token in a variable or argument
 
 4. **Platform Detection**
    - Supports `arm` and `arm64` architectures
@@ -76,7 +77,8 @@ To test on a device, you need:
 
 ### External Dependencies
 
-- **Matching Server API**: `https://matching-images-is.bittersweet.rip/matches/{emu_name}/{art_type}` - Returns artwork URLs for ROM names
+- **GitHub API**: lists the thumbnails in the `libretro-thumbnails` repositories
+- **libretro-database**: the FinalBurn Neo dat with the titles of arcade short names
 - **Image Sources**: A custom host (same layout as the Libretro Thumbnails Server), the Libretro Thumbnails Server (`https://thumbnails.libretro.com`), and the `libretro-thumbnails` GitHub repositories (`https://raw.githubusercontent.com/libretro-thumbnails/<System_Name>/HEAD/...`)
 - **Platform Tools**: `minui-list`, `minui-presenter`, `minui-keyboard`, `gm` (GraphicsMagick) - UI and image processing
 
@@ -95,8 +97,9 @@ To test on a device, you need:
 
 ### Dependencies
 
-External binaries downloaded during build:
+`artwork-matcher` is built with Go. External files downloaded during build:
 
+- Mozilla CA bundle (`certs/cacert.pem`) - Certificates every HTTPS connection is checked against
 - `jq` (v1.7.1) - JSON processing
 - `minui-list` (v0.15.4) - Terminal UI list component
 - `minui-presenter` (v0.13.4) - Message display component
@@ -105,7 +108,8 @@ External binaries downloaded during build:
 
 ### Directory Structure
 
-- `bin/`: Platform-specific binaries (jq for ARM/ARM64)
+- `bin/`: Platform-specific binaries (artwork-matcher and jq for ARM/ARM64)
+- `cmd/`, `internal/`: Go source of `artwork-matcher`
 - `bin/{platform}/`: Platform tools (`minui-list`, `minui-presenter`, `minui-keyboard`, and where needed `gm`)
 - `tests/`: bats tests and fake binaries in `tests/helpers/bin/`
 - `lib/tg5040/`: Shared libraries (libjpeg, libpng, libz)
@@ -114,7 +118,7 @@ External binaries downloaded during build:
 
 1. User selects emulator via `minui-list`
 2. Script reads ROMs from emulator directory
-3. Calls matching API with ROM names
+3. Runs `artwork-matcher` with the ROM names
 4. Downloads images to local cache (`.cache/minui_artwork_scraper/`)
 5. Copies/scales images to appropriate folders:
    - MinUI: `.res/` folders with 300px width scaling
