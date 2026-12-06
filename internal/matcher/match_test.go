@@ -117,7 +117,7 @@ func TestMatchSingleSystem(t *testing.T) {
 				}
 			}
 			roms := slices.Sorted(maps.Keys(test.matches))
-			got := Match("SFC", roms, newListings(map[string][]string{system: test.thumbnails}), nil)
+			got := Match("SFC", roms, nil, newListings(map[string][]string{system: test.thumbnails}), nil)
 			checkMatches(t, got, want)
 		})
 	}
@@ -136,7 +136,7 @@ func TestMatchPrefersExtensionSystem(t *testing.T) {
 		"Sonic The Hedgehog (USA).bin":                 "Sega - Mega Drive - Genesis/Sonic The Hedgehog (USA, Europe)",
 		"Shikinjou (Japan).gg":                         "Sega - Game Gear/Shikinjou (Japan) (En)",
 	}
-	checkMatches(t, Match("GPGX", slices.Sorted(maps.Keys(want)), listings, nil), want)
+	checkMatches(t, Match("GPGX", slices.Sorted(maps.Keys(want)), nil, listings, nil), want)
 }
 
 func TestMatchFallsBackToOtherSystems(t *testing.T) {
@@ -148,7 +148,7 @@ func TestMatchFallsBackToOtherSystems(t *testing.T) {
 		"Gunpey (Japan).wsc":       "Bandai - WonderSwan/Gunpey (Japan)",
 		"Final Fantasy (Japan).ws": "Bandai - WonderSwan Color/Final Fantasy (Japan)",
 	}
-	checkMatches(t, Match("WSC", slices.Sorted(maps.Keys(want)), listings, nil), want)
+	checkMatches(t, Match("WSC", slices.Sorted(maps.Keys(want)), nil, listings, nil), want)
 }
 
 func TestMatchArcadeNames(t *testing.T) {
@@ -168,11 +168,88 @@ func TestMatchArcadeNames(t *testing.T) {
 		"88games.zip", "64street.zip", "sengoku2.zip", "notindat.zip",
 		"Metal Slug - Super Vehicle-001 (NGM-2010).zip",
 	}
-	checkMatches(t, Match("FBN", roms, listings, titles), map[string]string{
+	checkMatches(t, Match("FBN", roms, nil, listings, titles), map[string]string{
 		"88games.zip":  system + "/'88 Games",
 		"64street.zip": system + "/64th. Street - A Detective Story (World)",
 		"Metal Slug - Super Vehicle-001 (NGM-2010).zip": system + "/Metal Slug - Super Vehicle-001",
 	})
+}
+
+func TestMatchDisplayNames(t *testing.T) {
+	system := "Nintendo - Game Boy Advance"
+	listings := newListings(map[string][]string{system: {
+		"Advance Wars (Europe)",
+		"Advance Wars (USA)",
+		"Gunpey (Japan)",
+		"Golden Sun (USA)",
+	}})
+	names := map[string]string{
+		"aw.gba":             "Advance Wars",
+		"aw (Europe).gba":    "Advance Wars",
+		"aw (USA).gba":       "Advance Wars",
+		"aw2 (USA).gba":      "Advance Wars",
+		"aw (USA) (1).gba":   "Advance Wars",
+		"awe.gba":            "Advance Wars (Europe)",
+		"Gunpey (Japan).gba": "Not A Listed Game",
+		"Golden Sun.gba":     "Golden Sun (Hack)",
+		"gs (USA).1.gba":     "Golden Sun",
+	}
+	roms := slices.Sorted(maps.Keys(names))
+	checkMatches(t, Match("GBA", roms, names, listings, nil), map[string]string{
+		"aw.gba":             system + "/Advance Wars (USA)",
+		"aw (Europe).gba":    system + "/Advance Wars (Europe)",
+		"aw (USA).gba":       system + "/Advance Wars (USA)",
+		"aw2 (USA).gba":      system + "/Advance Wars (USA)",
+		"aw (USA) (1).gba":   system + "/Advance Wars (USA)",
+		"awe.gba":            system + "/Advance Wars (Europe)",
+		"Gunpey (Japan).gba": system + "/Gunpey (Japan)",
+		"Golden Sun.gba":     system + "/Golden Sun (USA)",
+		"gs (USA).1.gba":     system + "/Golden Sun (USA)",
+	})
+}
+
+func TestMatchArcadeDisplayNames(t *testing.T) {
+	system := "FBNeo - Arcade Games"
+	listings := newListings(map[string][]string{system: {"Contra (US, set 1)", "'88 Games"}})
+	titles := map[string]string{"88games": "'88 Games"}
+	names := map[string]string{"contra.zip": "Contra", "88games.zip": "Unknown Game Title"}
+	checkMatches(t, Match("FBN", []string{"contra.zip", "88games.zip"}, names, listings, titles), map[string]string{
+		"contra.zip":  system + "/Contra (US, set 1)",
+		"88games.zip": system + "/'88 Games",
+	})
+}
+
+func TestNamedTitle(t *testing.T) {
+	for rom, want := range map[string]string{
+		"aw.gba":                  "Advance Wars.gba",
+		"aw (USA) [b].gba":        "Advance Wars (USA) [b].gba",
+		"Mega Man X4 (USA).1.chd": "Advance Wars (USA).chd",
+		"noextension":             "Advance Wars",
+	} {
+		if got := namedTitle(rom, "Advance Wars"); got != want {
+			t.Errorf("%s: got %q, want %q", rom, got, want)
+		}
+	}
+	if got := namedTitle("aw (USA).gba", "Advance Wars (Europe)"); got != "Advance Wars (Europe).gba" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestParseRoms(t *testing.T) {
+	roms, names := ParseRoms([]string{
+		"mslug.zip\t Metal Slug \r",
+		"plain.zip",
+		"empty.zip\t",
+		"bios.zip\t.bios",
+		"map.txt\tMap",
+		"Game.zip.disabled\tGame",
+	})
+	if !slices.Equal(roms, []string{"mslug.zip", "plain.zip", "empty.zip"}) {
+		t.Errorf("got roms %q", roms)
+	}
+	if names["mslug.zip"] != "Metal Slug" || names["plain.zip"] != "" || names["empty.zip"] != "" || names["bios.zip"] != "" {
+		t.Errorf("got names %q", names)
+	}
 }
 
 func TestNeedsArcadeTitles(t *testing.T) {

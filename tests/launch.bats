@@ -336,6 +336,55 @@ media_image() {
     [ "$(cat "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.in.txt")" = "Advance Wars (USA).gba" ]
 }
 
+@test "list_named_roms adds display names from map.txt" {
+    add_rom "aw.gba"
+    add_rom "gs.gba"
+    add_rom "plain.gba"
+    add_rom "bios.gba"
+    printf 'aw.gba\t Advance Wars \r\ngs.gba\t\nbios.gba\t.bios\nmissing.gba\tMissing\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
+
+    run list_named_roms "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf 'aw.gba\tAdvance Wars\ngs.gba\nplain.gba')" ]
+}
+
+@test "list_named_roms lists roms without a map.txt" {
+    add_rom "aw.gba"
+    add_rom "gs.gba"
+
+    run list_named_roms "$ROM_FOLDER"
+    [ "$output" = "$(printf 'aw.gba\ngs.gba')" ]
+}
+
+@test "list_roms leaves out roms hidden in map.txt" {
+    add_rom "aw.gba"
+    add_rom "bios.gba"
+    printf 'aw.gba\tAdvance Wars\nbios.gba\t.bios\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
+
+    run list_roms "$ROM_FOLDER"
+    [ "$output" = "aw.gba" ]
+}
+
+@test "fetch_artwork sends display names and matches again when map.txt changes" {
+    add_rom "aw.gba"
+    printf 'aw.gba\tAdvance Wars\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
+    add_match "aw.gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(cat "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.in.txt")" = "$(printf 'aw.gba\tAdvance Wars')" ]
+    [ -f "$(media_image aw)" ]
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$(matcher_calls)" -eq 1 ]
+
+    printf 'aw.gba\tAdvance Wars (USA)\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(matcher_calls)" -eq 2 ]
+}
+
 @test "fetch_artwork falls back to github and copies images" {
     add_rom "Advance Wars (USA).gba"
     add_match "Advance Wars (USA).gba" "$LIBRETRO_URL"

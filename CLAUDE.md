@@ -60,6 +60,7 @@ To test on a device, you need:
 2. **artwork-matcher** (`cmd/artwork-matcher`) - Go binary, standard library only, ported from `libretro-image-matching-server`
    - `internal/matcher`: matches ROM filenames to thumbnail names
    - `internal/source`: lists thumbnails from the custom, GitHub and Libretro hosts, and caches the listings
+   - Input: ROM filenames, one per line, each optionally followed by a tab and its `map.txt` display name, which is matched before the filename
    - Output: Tab-delimited file with ROM name to artwork URL mappings. Messages for the user go to stdout, logs to stderr
    - Exit codes: 0 complete, 1 no listing available, 2 invalid usage, 3 some matches may be missing (used for the run, but not cached)
 
@@ -118,7 +119,7 @@ To test on a device, you need:
 ### Image Processing Flow
 
 1. User selects emulator via `minui-list`
-2. Script reads ROMs from emulator directory
+2. Script reads ROMs from emulator directory, along with their display names from its `map.txt`, leaving out ROMs it hides
 3. Runs `artwork-matcher` with the ROM names
 4. Downloads images to local cache (`.cache/minui_artwork_scraper/`)
 5. Copies/scales images to appropriate folders:

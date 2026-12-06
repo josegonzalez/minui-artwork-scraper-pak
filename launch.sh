@@ -348,10 +348,35 @@ has_matches() {
     [ -f "$1" ] && grep -q '[^[:space:]]' "$1"
 }
 
-# list_roms prints the roms in a rom folder, one per line. files NextUI hides
-# from the rom list are not roms, so they are left out.
+# list_named_roms prints the roms in a rom folder, one per line, each followed by
+# a tab and its display name when map.txt gives it one. files NextUI hides from
+# the rom list are not roms, so they are left out, along with the roms map.txt
+# hides with a display name starting with a period.
+list_named_roms() {
+    ls -A "$SDCARD_PATH/Roms/$1" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d' |
+        awk -v map_file="$SDCARD_PATH/Roms/$1/map.txt" '
+            BEGIN {
+                while ((getline line <map_file) > 0) {
+                    sub(/\r$/, "", line)
+                    split_at = index(line, "\t")
+                    if (split_at == 0) {
+                        continue
+                    }
+                    name = substr(line, split_at + 1)
+                    sub(/^[ \t]+/, "", name)
+                    sub(/[ \t]+$/, "", name)
+                    names[substr(line, 1, split_at - 1)] = name
+                }
+            }
+            names[$0] ~ /^\./ { next }
+            names[$0] != "" { print $0 "\t" names[$0]; next }
+            { print }
+        '
+}
+
+# list_roms prints the roms in a rom folder, one per line
 list_roms() {
-    ls -A "$SDCARD_PATH/Roms/$1" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d'
+    list_named_roms "$1" | cut -f1
 }
 
 # detect_image_folder sets is_nextui, and image_folder to the folder name
@@ -464,9 +489,9 @@ fetch_artwork() {
     mkdir -p "$cache_directory"
     mkdir -p "$artwork_directory"
 
-    # drop the matches of every art type when the rom list changed since the last
-    # fetch, as they share the rom list
-    list_roms "$ROM_FOLDER" >"$rom_file.new"
+    # drop the matches of every art type when the rom list or its display names
+    # changed since the last fetch, as they share the rom list
+    list_named_roms "$ROM_FOLDER" >"$rom_file.new"
     if [ -f "$rom_file" ] && cmp -s "$rom_file" "$rom_file.new"; then
         rm -f "$rom_file.new"
     else

@@ -30,7 +30,7 @@ Use the correct platform for your device.
 Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of emulator folders with roms inside will be populated, with "Settings" and "Cache Management" options at the top. Selecting an emulator and choosing an option to download artwork will match rom names to images on the device, and the matches will be cached to disk for later usage. Once the cache is populated, all the matched images will be downloaded and moved into the correct folder for either MinUI or NextUI.
 
 - Images are downloaded from the enabled thumbnail hosts (see [Thumbnail hosts](#thumbnail-hosts)) and cached locally to an `Artwork` directory.
-- Roms are matched again when they are added to or removed from an emulator folder, and when the thumbnail hosts are changed.
+- Roms are matched again when they are added to or removed from an emulator folder, when the folder's `map.txt` changes, and when the thumbnail hosts are changed.
 - If there are no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt matches the roms again.
 - By default, `snap` (image screenshots) are the art type downloaded, but `title` and `boxart` can also be used.
 - Images are copied from the `Artwork` directory cache to the `.media` (NextUI) or `.res` (MinUI) folder.
@@ -79,6 +79,8 @@ The list of images for a system is fetched from the first of these hosts that ha
 3. The Libretro Thumbnails Server.
 
 Disabled hosts are skipped. A custom host that does not serve directory listings can still be used to download images, as long as the GitHub or Libretro host is enabled for matching.
+
+Roms given a display name in the emulator folder's `map.txt`, with lines such as `mslug.zip<TAB>Metal Slug`, are matched by that name first, then by their filename. A display name without tags such as `(USA)` uses the tags of the filename to pick the image of the right region. Roms hidden in `map.txt` with a display name starting with a period are skipped.
 
 The titles of arcade roms with short names, such as `sf2.zip`, are downloaded from the [`libretro-database`](https://github.com/libretro/libretro-database) GitHub repository, even when the GitHub host is disabled.
 

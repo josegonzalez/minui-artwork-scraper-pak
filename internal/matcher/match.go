@@ -2,6 +2,7 @@
 package matcher
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -46,6 +47,27 @@ func FilterRoms(files []string) []string {
 	return roms
 }
 
+// ParseRoms parses lines of rom filenames, each optionally followed by a tab and the
+// display name map.txt gives the rom. It returns the roms, along with their display
+// names. Roms map.txt hides, with a display name starting with a period, are left
+// out.
+func ParseRoms(lines []string) ([]string, map[string]string) {
+	var files []string
+	names := map[string]string{}
+	for _, line := range lines {
+		file, name, _ := strings.Cut(line, "\t")
+		file, name = strings.TrimSpace(file), strings.TrimSpace(name)
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		files = append(files, file)
+		if name != "" {
+			names[file] = name
+		}
+	}
+	return FilterRoms(files), names
+}
+
 // NeedsArcadeTitles reports whether any of a tag's roms can only be matched through
 // the titles of arcade short names.
 func NeedsArcadeTitles(tag string, roms []string) bool {
@@ -53,9 +75,10 @@ func NeedsArcadeTitles(tag string, roms []string) bool {
 }
 
 // Match matches roms to thumbnails, returning a mapping of rom filename to image
-// url. The listings are keyed by system, and arcadeTitles maps arcade short names to
-// game titles.
-func Match(tag string, roms []string, listings map[string]*Listing, arcadeTitles map[string]string) map[string]string {
+// url. Roms are matched by their display name in names first, then by their
+// filename. The listings are keyed by system, and arcadeTitles maps arcade short
+// names to game titles.
+func Match(tag string, roms []string, names map[string]string, listings map[string]*Listing, arcadeTitles map[string]string) map[string]string {
 	systems := Systems(tag)
 
 	// a name listed by several systems uses the image of the first system
@@ -68,13 +91,38 @@ func Match(tag string, roms []string, listings map[string]*Listing, arcadeTitles
 		}
 	}
 
+	// display names are titles rather than arcade short names, even when they are a
+	// single word
 	matches := map[string]string{}
-	if tag == arcadeTag {
-		roms = matchArcadeNames(roms, all, arcadeTitles, matches)
+	aliases := map[string][]string{}
+	var aliasNames []string
+	for _, rom := range roms {
+		if name := names[rom]; name != "" {
+			alias := namedTitle(rom, name)
+			if aliases[alias] == nil {
+				aliasNames = append(aliasNames, alias)
+			}
+			aliases[alias] = append(aliases[alias], rom)
+		}
+	}
+	for alias, url := range matchSystems(aliasNames, systems, listings, all) {
+		for _, rom := range aliases[alias] {
+			matches[rom] = url
+		}
 	}
 
-	// roms are first matched against the system of their file extension, then
-	// against every system
+	unmatched := slices.DeleteFunc(slices.Clone(roms), func(rom string) bool { return matches[rom] != "" })
+	if tag == arcadeTag {
+		unmatched = matchArcadeNames(unmatched, all, arcadeTitles, matches)
+	}
+	maps.Copy(matches, matchSystems(unmatched, systems, listings, all))
+	return matches
+}
+
+// matchSystems matches roms against the system of their file extension, then
+// against every system, returning a mapping of rom filename to image url.
+func matchSystems(roms, systems []string, listings map[string]*Listing, all *Listing) map[string]string {
+	matches := map[string]string{}
 	bySystem := map[string][]string{}
 	for _, rom := range roms {
 		if system := extensionSystem(rom, systems); system != "" {
@@ -94,6 +142,21 @@ func Match(tag string, roms []string, listings map[string]*Listing, arcadeTitles
 		matches[rom] = all.URLs[name]
 	}
 	return matches
+}
+
+// namedTitle returns the name a rom is matched by when it has a display name. The
+// display name is given the tags of the rom filename when it has none, so that the
+// right variant is picked, and the extension of the rom filename.
+func namedTitle(rom, name string) string {
+	if len(gameTags(name)) == 0 {
+		for _, group := range tagGroup.FindAllString(stripExtension(rom), -1) {
+			name += " " + group
+		}
+	}
+	if index := strings.LastIndexByte(rom, '.'); index >= 0 && consistsOf(rom[index+1:], isWord) {
+		name += rom[index:]
+	}
+	return name
 }
 
 // matchArcadeNames matches arcade short names through their titles, adding to
