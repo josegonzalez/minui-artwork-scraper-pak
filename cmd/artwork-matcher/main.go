@@ -45,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	tag := flags.String("tag", "", "tag of the rom folder, such as GBA")
 	artType := flags.String("type", "snap", "artwork type: boxart, snap or title")
-	romsFile := flags.String("roms", "", "file with a rom filename per line")
+	romsFile := flags.String("roms", "", "file with a rom filename per line, optionally followed by a tab and its display name")
 	hostsFile := flags.String("hosts", "", "file with a thumbnail host per line, in the order to list them")
 	outputFile := flags.String("output", "", "file to write matches to")
 	cacheDir := flags.String("cache", "", "directory to cache listings in")
@@ -61,7 +61,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 
-	roms, err := readLines(*romsFile)
+	lines, err := readLines(*romsFile)
 	if err != nil {
 		log.Print(err)
 		return exitFailure
@@ -84,8 +84,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		client.Token = token[0]
 	}
 
-	roms = matcher.FilterRoms(roms)
-	matches, err := match(client, *tag, folder, roms)
+	roms, names := matcher.ParseRoms(lines)
+	matches, err := match(client, *tag, folder, roms, names)
 
 	var messages []string
 	if client.TokenRejected {
@@ -118,9 +118,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return exitSuccess
 }
 
-// match matches roms to image urls. An error is returned along with the matches when
-// some may be missing, and without any when no thumbnails could be listed.
-func match(client *source.Client, tag, folder string, roms []string) (map[string]string, error) {
+// match matches roms to image urls, using their display names first. An error is
+// returned along with the matches when some may be missing, and without any when no
+// thumbnails could be listed.
+func match(client *source.Client, tag, folder string, roms []string, names map[string]string) (map[string]string, error) {
 	var errs []error
 	listings := map[string]*matcher.Listing{}
 	for _, system := range matcher.Systems(tag) {
@@ -142,7 +143,7 @@ func match(client *source.Client, tag, folder string, roms []string) (map[string
 			errs = append(errs, err)
 		}
 	}
-	return matcher.Match(tag, roms, listings, arcadeTitles), errors.Join(errs...)
+	return matcher.Match(tag, roms, names, listings, arcadeTitles), errors.Join(errs...)
 }
 
 // failureMessage returns the message to show when no thumbnails could be listed.

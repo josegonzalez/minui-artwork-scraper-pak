@@ -54,6 +54,14 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRunWithDisplayNames(t *testing.T) {
+	code, message, output := runMatcher(t, "GBA", "gp.gba\tGunpey\nhidden.gba\t.Gunpey\n", serveGame)
+	want := "gp.gba\t/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Gunpey%20%28Japan%29.png\n"
+	if code != exitSuccess || message != "" || output != want {
+		t.Errorf("got %d, %q, %q", code, message, output)
+	}
+}
+
 func TestRunWithoutListings(t *testing.T) {
 	code, message, output := runMatcher(t, "GBA", "Gunpey (Japan).gba\n", http.NotFound)
 	if code != exitFailure || message != "Unable to fetch the list of artwork\n" || output != "" {
