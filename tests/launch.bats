@@ -29,7 +29,20 @@ setup() {
 
 teardown() {
     rm -f /tmp/artwork-hosts /tmp/artwork-hosts.listing /tmp/artwork-matches /tmp/settings.list /tmp/settings-output /tmp/keyboard-output
+    rm -f /tmp/action.list /tmp/action-output /tmp/cart-roms
     rm -rf /tmp/artwork-host-state
+}
+
+PICO8_FOLDER="Pico-8 (P8)"
+
+# add_cart NAME [CONTENT] adds a cart to the PICO-8 folder
+add_cart() {
+    mkdir -p "$SDCARD_PATH/Roms/$PICO8_FOLDER"
+    printf '%s' "${2:-cart:$1}" >"$SDCARD_PATH/Roms/$PICO8_FOLDER/$1"
+}
+
+cart_media_image() {
+    echo "$SDCARD_PATH/Roms/$PICO8_FOLDER/.media/$1.png"
 }
 
 add_rom() {
@@ -524,4 +537,106 @@ media_image() {
     [ "$status" -eq 0 ]
     [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/.res/Advance Wars (USA).gba.png" ]
     [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+}
+
+@test "is_pico8_folder accepts the PICO-8 tags" {
+    is_pico8_folder "Pico-8 (P8)"
+    is_pico8_folder "Pico-8 (pico8)"
+    is_pico8_folder "Pico-8 (PICO)"
+    run is_pico8_folder "$ROM_FOLDER"
+    [ "$status" -ne 0 ]
+    run is_pico8_folder "P8"
+    [ "$status" -ne 0 ]
+}
+
+@test "action_menu offers to copy cart images for PICO-8 folders" {
+    echo 0 >"$FAKE_LIST_SELECTIONS"
+    run action_menu "$PICO8_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$output" = "Copy Cart Images" ]
+    [ "$(cat /tmp/action.list)" = "$(printf '%s\n' "Copy Cart Images" "Delete Artwork")" ]
+
+    echo 0 >"$FAKE_LIST_SELECTIONS"
+    run action_menu "$ROM_FOLDER"
+    [ "$output" = "Download Boxart as Artwork" ]
+    [ "$(wc -l </tmp/action.list | tr -d ' ')" -eq 4 ]
+}
+
+@test "cart_image finds the image of png and text carts" {
+    add_cart "game.p8.png"
+    add_cart "GAME.P8.PNG"
+    add_cart "other.p8"
+    add_cart "other.p8.png"
+    add_cart "lonely.p8"
+    add_cart "game.zip"
+    add_cart "game.zip.png"
+
+    run cart_image "$PICO8_FOLDER" "game.p8.png"
+    [ "$output" = "$SDCARD_PATH/Roms/$PICO8_FOLDER/game.p8.png" ]
+    run cart_image "$PICO8_FOLDER" "GAME.P8.PNG"
+    [ "$output" = "$SDCARD_PATH/Roms/$PICO8_FOLDER/GAME.P8.PNG" ]
+    run cart_image "$PICO8_FOLDER" "other.p8"
+    [ "$output" = "$SDCARD_PATH/Roms/$PICO8_FOLDER/other.p8.png" ]
+    run cart_image "$PICO8_FOLDER" "lonely.p8"
+    [ "$status" -ne 0 ]
+    run cart_image "$PICO8_FOLDER" "game.zip"
+    [ "$status" -ne 0 ]
+}
+
+@test "copy_cart_images copies carts as is for nextui" {
+    add_cart "game.p8.png"
+    add_cart "other.p8"
+    add_cart "other.p8.png"
+    add_cart "lonely.p8"
+
+    run copy_cart_images "$PICO8_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 3 images for 4 roms" ]
+    cmp "$SDCARD_PATH/Roms/$PICO8_FOLDER/game.p8.png" "$(cart_media_image game.p8)"
+    [ "$(cat "$(cart_media_image other)")" = "cart:other.p8.png" ]
+    [ "$(cat "$(cart_media_image other.p8)")" = "cart:other.p8.png" ]
+    [ ! -f "$(cart_media_image lonely)" ]
+    [ ! -f "$FAKE_CURL_DIR/requests" ]
+    [ ! -f "$FAKE_MATCHER_DIR/calls" ]
+}
+
+@test "copy_cart_images works with no hosts enabled" {
+    toggle_host libretro
+    toggle_host github
+    add_cart "game.p8.png"
+
+    run copy_cart_images "$PICO8_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+}
+
+@test "copy_cart_images overwrites existing artwork" {
+    add_cart "game.p8.png" "old"
+    run copy_cart_images "$PICO8_FOLDER"
+
+    add_cart "game.p8.png" "new"
+    run copy_cart_images "$PICO8_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$(cart_media_image game.p8)")" = "new" ]
+}
+
+@test "copy_cart_images does not resize carts for minui" {
+    export PLATFORM="tg5040"
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/gm"
+    chmod +x "$BATS_TEST_TMPDIR/bin/gm"
+    export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+    add_cart "game.p8.png"
+
+    run copy_cart_images "$PICO8_FOLDER"
+    [ "$status" -eq 0 ]
+    cmp "$SDCARD_PATH/Roms/$PICO8_FOLDER/game.p8.png" "$SDCARD_PATH/Roms/$PICO8_FOLDER/.res/game.p8.png.png"
+}
+
+@test "copy_cart_images reports when there are no carts" {
+    add_cart "lonely.p8"
+
+    run copy_cart_images "$PICO8_FOLDER"
+    [ "$status" -ne 0 ]
+    [ "$(last_message)" = "No cart images found in $PICO8_FOLDER" ]
 }

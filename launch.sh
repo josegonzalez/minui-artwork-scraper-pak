@@ -101,9 +101,13 @@ action_menu() {
     ROM_FOLDER="$1"
 
     rm -f /tmp/action.list /tmp/action-output
-    echo "Download Boxart as Artwork" >>/tmp/action.list
-    echo "Download Title as Artwork" >>/tmp/action.list
-    echo "Download Screenshot as Artwork" >>/tmp/action.list
+    if is_pico8_folder "$ROM_FOLDER"; then
+        echo "Copy Cart Images" >>/tmp/action.list
+    else
+        echo "Download Boxart as Artwork" >>/tmp/action.list
+        echo "Download Title as Artwork" >>/tmp/action.list
+        echo "Download Screenshot as Artwork" >>/tmp/action.list
+    fi
     echo "Delete Artwork" >>/tmp/action.list
 
     killall minui-presenter >/dev/null 2>&1 || true
@@ -344,6 +348,103 @@ has_matches() {
     [ -f "$1" ] && grep -q '[^[:space:]]' "$1"
 }
 
+# list_roms prints the roms in a rom folder, one per line. files NextUI hides
+# from the rom list are not roms, so they are left out.
+list_roms() {
+    ls -A "$SDCARD_PATH/Roms/$1" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d'
+}
+
+# detect_image_folder sets is_nextui, and image_folder to the folder name
+# artwork is copied to: media for NextUI, res for MinUI
+detect_image_folder() {
+    is_nextui=false
+    image_folder="res"
+    if [ "$PLATFORM" = "h700" ]; then
+        is_nextui=true
+        image_folder="media"
+    elif [ "$IS_NEXT" = "true" ] || [ "$IS_NEXT" = "yes" ]; then
+        is_nextui=true
+        image_folder="media"
+    elif [ -f "$SHARED_USERDATA_PATH/minuisettings.txt" ]; then
+        is_nextui=true
+        image_folder="media"
+    fi
+}
+
+# is_pico8_folder succeeds when the rom folder is tagged as PICO-8
+is_pico8_folder() {
+    case "$1" in
+    *"("*")"*) ;;
+    *) return 1 ;;
+    esac
+
+    case "$(get_emu_name "$1" | tr '[:lower:]' '[:upper:]')" in
+    P8 | PICO | PICO8) return 0 ;;
+    esac
+    return 1
+}
+
+# cart_image prints the image of a PICO-8 cart: the rom itself for a png cart,
+# or the png cart beside a text cart
+cart_image() {
+    rom_path="$SDCARD_PATH/Roms/$1/$2"
+
+    case "$2" in
+    *.[pP][nN][gG])
+        image="$rom_path"
+        ;;
+    *.[pP]8)
+        image="$rom_path.png"
+        ;;
+    *)
+        return 1
+        ;;
+    esac
+
+    if [ ! -f "$image" ]; then
+        return 1
+    fi
+    printf '%s\n' "$image"
+}
+
+# copy_cart_images copies PICO-8 carts, which are png images, over as their
+# own artwork without resizing them
+copy_cart_images() {
+    ROM_FOLDER="$1"
+    base_directory="$SDCARD_PATH/Roms/$ROM_FOLDER"
+    rom_list="/tmp/cart-roms"
+
+    detect_image_folder
+    list_roms "$ROM_FOLDER" >"$rom_list"
+
+    copied_count=0
+    rom_count="$(wc -l <"$rom_list" | tr -d ' ')"
+    while IFS= read -r rom_name || [ -n "$rom_name" ]; do
+        source="$(cart_image "$ROM_FOLDER" "$rom_name")" || continue
+
+        if [ "$is_nextui" = "true" ]; then
+            destination="$base_directory/.$image_folder/${rom_name%.*}.png"
+        else
+            destination="$base_directory/.$image_folder/$rom_name.png"
+        fi
+
+        mkdir -p "$base_directory/.$image_folder"
+        if cp -f "$source" "$destination"; then
+            copied_count=$((copied_count + 1))
+        fi
+    done <"$rom_list"
+
+    rm -f "$rom_list"
+    sync
+
+    if [ "$copied_count" -eq 0 ]; then
+        show_message "No cart images found in $ROM_FOLDER" 4
+        return 1
+    fi
+
+    show_message "Copied $copied_count images for $rom_count roms" 4
+}
+
 fetch_artwork() {
     ROM_FOLDER="$1" ART_TYPE="${2:-snap}" REFRESH_CACHE="${3:-false}"
     cache_directory="$SDCARD_PATH/Artwork/.cache/matches"
@@ -364,9 +465,8 @@ fetch_artwork() {
     mkdir -p "$artwork_directory"
 
     # drop the matches of every art type when the rom list changed since the last
-    # fetch, as they share the rom list. files NextUI hides from the rom list are
-    # not roms, so they are left out.
-    ls -A "$SDCARD_PATH/Roms/$ROM_FOLDER" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d' >"$rom_file.new"
+    # fetch, as they share the rom list
+    list_roms "$ROM_FOLDER" >"$rom_file.new"
     if [ -f "$rom_file" ] && cmp -s "$rom_file" "$rom_file.new"; then
         rm -f "$rom_file.new"
     else
@@ -446,19 +546,8 @@ fetch_artwork() {
     rm -rf "$state_dir"
     sync
 
-    is_nextui=false
-    image_folder="res"
     base_directory="$SDCARD_PATH/Roms/$ROM_FOLDER"
-    if [ "$PLATFORM" = "h700" ]; then
-        is_nextui=true
-        image_folder="media"
-    elif [ "$IS_NEXT" = "true" ] || [ "$IS_NEXT" = "yes" ]; then
-        is_nextui=true
-        image_folder="media"
-    elif [ -f "$SHARED_USERDATA_PATH/minuisettings.txt" ]; then
-        is_nextui=true
-        image_folder="media"
-    fi
+    detect_image_folder
 
     show_message "Copying images to '$ROM_FOLDER' .$image_folder folder" forever
     copied_count=0
@@ -825,6 +914,7 @@ cleanup() {
     rm -f /tmp/artwork-hosts.listing
     rm -f /tmp/artwork-matches
     rm -rf /tmp/artwork-host-state
+    rm -f /tmp/cart-roms
     killall minui-presenter >/dev/null 2>&1 || true
 }
 
@@ -914,6 +1004,9 @@ main() {
         elif [ "$action" = "Download Screenshot as Artwork" ]; then
             show_message "Fetching screenshot images for $selection" forever
             fetch_artwork "$selection" "snap"
+        elif [ "$action" = "Copy Cart Images" ]; then
+            show_message "Copying cart images for $selection" forever
+            copy_cart_images "$selection"
         elif [ "$action" = "Delete Artwork" ]; then
             delete_option=$(delete_menu "$selection")
             if [ $? -eq 0 ]; then
