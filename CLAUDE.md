@@ -68,7 +68,7 @@ To test on a device, you need:
    - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`, cleared when the thumbnail hosts change
    - Thumbnail listings: `$SDCARD_PATH/Artwork/.cache/listings/`, fetched again after a day
    - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/`, in the same subfolders as their ROMs
-   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`). `launch.sh` runs with `set -x`, so never put the token in a variable or argument
+   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`, `minui-image-width`). `launch.sh` runs with `set -x`, so never put the token in a variable or argument
 
 4. **Platform Detection**
    - Supports `arm` and `arm64` architectures
@@ -93,7 +93,7 @@ To test on a device, you need:
 
 ### Image Processing
 
-- MinUI requires images to be resized to 300px width (uses `graphicsmagick`)
+- MinUI requires images to be resized (uses `graphicsmagick`), to 300px wide by default or a width picked from `MINUI_IMAGE_WIDTHS` in Settings
 - NextUI handles scaling in software
 - Supported art types: `snap` (default), `title`, `boxart`
 
@@ -123,7 +123,7 @@ To test on a device, you need:
 3. Runs `artwork-matcher` with the ROM names
 4. Downloads images to local cache (`.cache/minui_artwork_scraper/`)
 5. Copies/scales images to the image folder beside each ROM, inside its subfolder:
-   - MinUI: `.res/` folders with 300px width scaling
+   - MinUI: `.res/` folders, scaled to the MinUI image width (300px by default)
    - NextUI: `.media/` folders without scaling
 6. PICO-8 folders skip steps 3-4: each `.p8.png` cart (or the `.p8.png` beside a `.p8` text cart) is copied unchanged to `.res/` or `.media/`
 
