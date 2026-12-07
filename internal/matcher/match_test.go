@@ -219,6 +219,40 @@ func TestMatchArcadeDisplayNames(t *testing.T) {
 	})
 }
 
+func TestMatchSubfolders(t *testing.T) {
+	system := "Nintendo - Game Boy Advance"
+	listings := newListings(map[string][]string{system: {
+		"Advance Wars (USA)",
+		"Golden Sun (USA)",
+		"Gunpey (Japan)",
+	}})
+	names := map[string]string{"Hacks/gs.gba": "Golden Sun"}
+	roms := []string{
+		"Hacks/Advance Wars (USA).gba",
+		"0-Z/A/Advance Wars (USA).gba",
+		"Advance Wars (USA).gba",
+		"Hacks/gs.gba",
+		"Gunpey (Japan)",
+		"Hacks/Unknown Game.gba",
+	}
+	checkMatches(t, Match("GBA", roms, names, listings, nil), map[string]string{
+		"Hacks/Advance Wars (USA).gba": system + "/Advance Wars (USA)",
+		"0-Z/A/Advance Wars (USA).gba": system + "/Advance Wars (USA)",
+		"Advance Wars (USA).gba":       system + "/Advance Wars (USA)",
+		"Hacks/gs.gba":                 system + "/Golden Sun (USA)",
+		"Gunpey (Japan)":               system + "/Gunpey (Japan)",
+	})
+}
+
+func TestMatchArcadeNamesInSubfolders(t *testing.T) {
+	system := "FBNeo - Arcade Games"
+	listings := newListings(map[string][]string{system: {"'88 Games"}})
+	titles := map[string]string{"88games": "'88 Games"}
+	checkMatches(t, Match("FBN", []string{"Konami/88games.zip"}, nil, listings, titles), map[string]string{
+		"Konami/88games.zip": system + "/'88 Games",
+	})
+}
+
 func TestNamedTitle(t *testing.T) {
 	for rom, want := range map[string]string{
 		"aw.gba":                  "Advance Wars.gba",
@@ -243,17 +277,19 @@ func TestParseRoms(t *testing.T) {
 		"bios.zip\t.bios",
 		"map.txt\tMap",
 		"Game.zip.disabled\tGame",
+		"Hacks/sf2.zip\tStreet Fighter II",
+		"Hacks/map.txt",
 	})
-	if !slices.Equal(roms, []string{"mslug.zip", "plain.zip", "empty.zip"}) {
+	if !slices.Equal(roms, []string{"mslug.zip", "plain.zip", "empty.zip", "Hacks/sf2.zip"}) {
 		t.Errorf("got roms %q", roms)
 	}
-	if names["mslug.zip"] != "Metal Slug" || names["plain.zip"] != "" || names["empty.zip"] != "" || names["bios.zip"] != "" {
+	if names["mslug.zip"] != "Metal Slug" || names["Hacks/sf2.zip"] != "Street Fighter II" || names["plain.zip"] != "" || names["empty.zip"] != "" || names["bios.zip"] != "" {
 		t.Errorf("got names %q", names)
 	}
 }
 
 func TestNeedsArcadeTitles(t *testing.T) {
-	if !NeedsArcadeTitles("FBN", []string{"sf2.zip"}) {
+	if !NeedsArcadeTitles("FBN", []string{"sf2.zip"}) || !NeedsArcadeTitles("FBN", []string{"Capcom/sf2.zip"}) {
 		t.Error("short names need arcade titles")
 	}
 	if NeedsArcadeTitles("FBN", []string{"Street Fighter II.zip"}) || NeedsArcadeTitles("GBA", []string{"sf2.zip"}) {
@@ -270,8 +306,9 @@ func TestBestVariantTieIsAlphabetical(t *testing.T) {
 }
 
 func TestFilterRoms(t *testing.T) {
-	files := strings.Split("map.txt,neogeo.zip,.hidden,,Game.gba.disabled,Game.gba", ",")
-	if got := FilterRoms(files); !slices.Equal(got, []string{"Game.gba"}) {
+	files := strings.Split("map.txt,neogeo.zip,.hidden,,Game.gba.disabled,Game.gba,"+
+		"Hacks/map.txt,Hacks/.hidden.gba,.Hidden/Game.gba,Old.disabled/Game.gba,Hacks/Game.gba", ",")
+	if got := FilterRoms(files); !slices.Equal(got, []string{"Game.gba", "Hacks/Game.gba"}) {
 		t.Errorf("got %q", got)
 	}
 }

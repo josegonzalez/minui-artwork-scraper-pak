@@ -348,13 +348,44 @@ has_matches() {
     [ -f "$1" ] && grep -q '[^[:space:]]' "$1"
 }
 
-# list_named_roms prints the roms in a rom folder, one per line, each followed by
-# a tab and its display name when map.txt gives it one. files NextUI hides from
-# the rom list are not roms, so they are left out, along with the roms map.txt
-# hides with a display name starting with a period.
+# list_named_roms prints the roms in a rom folder and its subfolders, one per line,
+# as paths relative to the rom folder. each is followed by a tab and its display
+# name when the map.txt beside it gives it one.
 list_named_roms() {
-    ls -A "$SDCARD_PATH/Roms/$1" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d' |
-        awk -v map_file="$SDCARD_PATH/Roms/$1/map.txt" '
+    list_named_roms_in "$SDCARD_PATH/Roms/$1" ""
+}
+
+# is_game_folder succeeds when a folder holds a cue or m3u named after it, which
+# MinUI and NextUI show as a single game
+is_game_folder() {
+    folder_name="$(basename "$1")"
+    [ -f "$1/$folder_name.cue" ] || [ -f "$1/$folder_name.m3u" ]
+}
+
+# list_named_roms_in prints the roms in a directory with the given prefix,
+# descending into subfolders that are not games. it runs in a subshell so that its
+# variables are kept apart from the directories it descends into.
+list_named_roms_in() (
+    directory="$1"
+    prefix="$2"
+
+    list_directory_entries "$directory" | while IFS= read -r line; do
+        name="$(printf '%s\n' "$line" | cut -f1)"
+        if [ -d "$directory/$name" ] && ! is_game_folder "$directory/$name"; then
+            list_named_roms_in "$directory/$name" "$prefix$name/"
+        else
+            printf '%s%s\n' "$prefix" "$line"
+        fi
+    done
+)
+
+# list_directory_entries prints the entries of a directory, one per line, each
+# followed by a tab and its display name when map.txt gives it one. files NextUI
+# hides from the rom list are left out, along with the entries map.txt hides with
+# a display name starting with a period.
+list_directory_entries() {
+    ls -A "$1" | sed -e '/^\./d' -e '/^map\.txt$/d' -e '/\.disabled$/d' |
+        awk -v map_file="$1/map.txt" '
             BEGIN {
                 while ((getline line <map_file) > 0) {
                     sub(/\r$/, "", line)
@@ -394,6 +425,24 @@ detect_image_folder() {
         is_nextui=true
         image_folder="media"
     fi
+}
+
+# artwork_destination prints where the artwork of a rom, given as a path relative
+# to the rom folder, is copied to: the image folder beside the rom, named after the
+# full filename for MinUI, or the filename without its extension for NextUI.
+# detect_image_folder must be called first.
+artwork_destination() {
+    rom_path="$2"
+    rom_directory="$SDCARD_PATH/Roms/$1"
+    case "$rom_path" in
+    */*) rom_directory="$rom_directory/${rom_path%/*}" ;;
+    esac
+    rom_file="${rom_path##*/}"
+
+    if [ "$is_nextui" = "true" ]; then
+        rom_file="${rom_file%.*}"
+    fi
+    printf '%s/.%s/%s.png\n' "$rom_directory" "$image_folder" "$rom_file"
 }
 
 # is_pico8_folder succeeds when the rom folder is tagged as PICO-8
@@ -436,7 +485,6 @@ cart_image() {
 # own artwork without resizing them
 copy_cart_images() {
     ROM_FOLDER="$1"
-    base_directory="$SDCARD_PATH/Roms/$ROM_FOLDER"
     rom_list="/tmp/cart-roms"
 
     detect_image_folder
@@ -447,13 +495,8 @@ copy_cart_images() {
     while IFS= read -r rom_name || [ -n "$rom_name" ]; do
         source="$(cart_image "$ROM_FOLDER" "$rom_name")" || continue
 
-        if [ "$is_nextui" = "true" ]; then
-            destination="$base_directory/.$image_folder/${rom_name%.*}.png"
-        else
-            destination="$base_directory/.$image_folder/$rom_name.png"
-        fi
-
-        mkdir -p "$base_directory/.$image_folder"
+        destination="$(artwork_destination "$ROM_FOLDER" "$rom_name")"
+        mkdir -p "$(dirname "$destination")"
         if cp -f "$source" "$destination"; then
             copied_count=$((copied_count + 1))
         fi
@@ -553,6 +596,7 @@ fetch_artwork() {
             continue
         fi
 
+        mkdir -p "$(dirname "$destination")"
         if ! download_artwork "$destination" "$artwork_url" "$hosts_file" "$state_dir"; then
             echo "Failed to download $rom_name image" 1>&2
             failed_count=$((failed_count + 1))
@@ -571,15 +615,14 @@ fetch_artwork() {
     rm -rf "$state_dir"
     sync
 
-    base_directory="$SDCARD_PATH/Roms/$ROM_FOLDER"
     detect_image_folder
 
     show_message "Copying images to '$ROM_FOLDER' .$image_folder folder" forever
     copied_count=0
     while IFS= read -r line || [ -n "$line" ]; do
         rom_name="$(printf '%s\n' "$line" | cut -f1)"
-        filename="${rom_name%.*}"
-        if [ -z "$rom_name" ] || [ -z "$filename" ]; then
+        filename="${rom_name##*/}"
+        if [ -z "$rom_name" ] || [ -z "${filename%.*}" ]; then
             continue
         fi
 
@@ -588,13 +631,14 @@ fetch_artwork() {
             continue
         fi
 
-        mkdir -p "$base_directory/.$image_folder/"
+        destination="$(artwork_destination "$ROM_FOLDER" "$rom_name")"
+        mkdir -p "$(dirname "$destination")"
         if [ "$is_nextui" = "true" ]; then
-            if cp -f "$source" "$base_directory/.$image_folder/$filename.png"; then
+            if cp -f "$source" "$destination"; then
                 copied_count=$((copied_count + 1))
             fi
         else
-            if gm convert "$source" -resize "$MINUI_IMAGE_WIDTH" "$base_directory/.$image_folder/$rom_name.png"; then
+            if gm convert "$source" -resize "$MINUI_IMAGE_WIDTH" "$destination"; then
                 copied_count=$((copied_count + 1))
             fi
         fi
@@ -662,6 +706,32 @@ confirm_action() {
     fi
 }
 
+# image_folders prints the .res and .media folders in a rom folder and its
+# subfolders, leaving out those inside hidden folders
+image_folders() {
+    find "$1" -type d -name '.*' -prune | while IFS= read -r folder; do
+        case "${folder##*/}" in
+        .res | .media) printf '%s\n' "$folder" ;;
+        esac
+    done | sort
+}
+
+# artwork_image_names prints the names of the artwork images in an image folder.
+# the folder backgrounds NextUI keeps beside them are not artwork.
+artwork_image_names() {
+    for image in "$1"/*.png; do
+        if [ ! -f "$image" ]; then
+            continue
+        fi
+
+        image_name="${image##*/}"
+        case "$image_name" in
+        bg.png | bglist.png) continue ;;
+        esac
+        printf '%s\n' "$image_name"
+    done
+}
+
 delete_all_images() {
     ROM_FOLDER="$1"
 
@@ -676,10 +746,17 @@ delete_all_images() {
     # Delete from cache
     rm -rf "$SDCARD_PATH/Artwork/$ROM_FOLDER"
 
-    # Delete from rom folders (.res and .media)
-    base_directory="$SDCARD_PATH/Roms/$ROM_FOLDER"
-    rm -rf "$base_directory/.res"
-    rm -rf "$base_directory/.media"
+    # Delete from the .res and .media folders of the rom folder and its subfolders,
+    # removing the folders that are left empty
+    image_folders "$SDCARD_PATH/Roms/$ROM_FOLDER" | while IFS= read -r folder; do
+        artwork_image_names "$folder" | while IFS= read -r image_name; do
+            rm -f "$folder/$image_name"
+        done
+
+        if [ -z "$(ls -A "$folder")" ]; then
+            rmdir "$folder"
+        fi
+    done
 
     # Delete cache files
     rm -f "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.in.txt"
@@ -693,23 +770,23 @@ delete_all_images() {
 select_images_to_delete() {
     ROM_FOLDER="$1"
     base_directory="$SDCARD_PATH/Roms/$ROM_FOLDER"
+    detect_image_folder
 
-    # Determine which folder to check
-    image_folder=".res"
-    if [ -d "$base_directory/.media" ]; then
-        image_folder=".media"
-    fi
-
-    if [ ! -d "$base_directory/$image_folder" ]; then
-        show_message "No images found" 2
-        return 1
-    fi
-
-    # Create list of images
+    # list the images as paths relative to the rom folder, without the image folder
     rm -f /tmp/images.list /tmp/images-output
-    ls -1 "$base_directory/$image_folder"/*.png 2>/dev/null | while read -r img; do
-        basename "$img" >>/tmp/images.list
-    done
+    image_folders "$base_directory" | while IFS= read -r folder; do
+        case "$folder" in
+        */."$image_folder") ;;
+        *) continue ;;
+        esac
+
+        relative_directory="${folder#"$base_directory"}"
+        relative_directory="${relative_directory%/*}"
+        relative_directory="${relative_directory#/}"
+        artwork_image_names "$folder" | while IFS= read -r image_name; do
+            printf '%s%s\n' "${relative_directory:+$relative_directory/}" "$image_name"
+        done
+    done | sort >/tmp/images.list
 
     if [ ! -s /tmp/images.list ]; then
         show_message "No images found" 2
@@ -732,6 +809,8 @@ select_images_to_delete() {
     fi
 }
 
+# delete_single_image deletes an image, given as a path relative to the rom folder
+# without the image folder, along with its downloaded copies
 delete_single_image() {
     ROM_FOLDER="$1"
     IMAGE_NAME="$2"
@@ -744,15 +823,37 @@ delete_single_image() {
 
     show_message "Deleting image..." forever
 
+    image_directory=""
+    case "$IMAGE_NAME" in
+    */*) image_directory="${IMAGE_NAME%/*}/" ;;
+    esac
+    image_file="${IMAGE_NAME##*/}"
+    image_stem="${image_file%.png}"
+    detect_image_folder
+
     # Delete from cache (all art types)
-    rm -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/snap/$IMAGE_NAME"
-    rm -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/title/$IMAGE_NAME"
-    rm -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/$IMAGE_NAME"
+    for art_type in snap title boxart; do
+        cache_directory="$SDCARD_PATH/Artwork/$ROM_FOLDER/$art_type/$image_directory"
+        rm -f "$cache_directory$image_file"
+
+        # NextUI images are named without the extension of the rom, unlike the
+        # downloaded copies
+        if [ "$is_nextui" != "true" ]; then
+            continue
+        fi
+        for cached_image in "$cache_directory$image_stem".*.png; do
+            cached_name="${cached_image##*/}"
+            cached_name="${cached_name%.png}"
+            if [ -f "$cached_image" ] && [ "${cached_name%.*}" = "$image_stem" ]; then
+                rm -f "$cached_image"
+            fi
+        done
+    done
 
     # Delete from rom folders
     base_directory="$SDCARD_PATH/Roms/$ROM_FOLDER"
-    rm -f "$base_directory/.res/$IMAGE_NAME"
-    rm -f "$base_directory/.media/$IMAGE_NAME"
+    rm -f "$base_directory/$image_directory.res/$image_file"
+    rm -f "$base_directory/$image_directory.media/$image_file"
 
     sync
     show_message "Image deleted" 2

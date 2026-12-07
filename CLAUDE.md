@@ -60,14 +60,14 @@ To test on a device, you need:
 2. **artwork-matcher** (`cmd/artwork-matcher`) - Go binary, standard library only, ported from `libretro-image-matching-server`
    - `internal/matcher`: matches ROM filenames to thumbnail names
    - `internal/source`: lists thumbnails from the custom, GitHub and Libretro hosts, and caches the listings
-   - Input: ROM filenames, one per line, each optionally followed by a tab and its `map.txt` display name, which is matched before the filename
+   - Input: ROM paths relative to the emulator folder, one per line, each optionally followed by a tab and its `map.txt` display name, which is matched before the filename. ROMs in subfolders are matched by their filename
    - Output: Tab-delimited file with ROM name to artwork URL mappings. Messages for the user go to stdout, logs to stderr
    - Exit codes: 0 complete, 1 no listing available, 2 invalid usage, 3 some matches may be missing (used for the run, but not cached)
 
 3. **Caching Strategy**
    - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`, cleared when the thumbnail hosts change
    - Thumbnail listings: `$SDCARD_PATH/Artwork/.cache/listings/`, fetched again after a day
-   - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/`
+   - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/`, in the same subfolders as their ROMs
    - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`). `launch.sh` runs with `set -x`, so never put the token in a variable or argument
 
 4. **Platform Detection**
@@ -119,10 +119,10 @@ To test on a device, you need:
 ### Image Processing Flow
 
 1. User selects emulator via `minui-list`
-2. Script reads ROMs from emulator directory, along with their display names from its `map.txt`, leaving out ROMs it hides
+2. Script reads ROMs from the emulator directory and its subfolders at every depth, along with their display names from the `map.txt` beside them, leaving out ROMs and folders it hides. A folder with a `.cue` or `.m3u` of the same name is a single ROM
 3. Runs `artwork-matcher` with the ROM names
 4. Downloads images to local cache (`.cache/minui_artwork_scraper/`)
-5. Copies/scales images to appropriate folders:
+5. Copies/scales images to the image folder beside each ROM, inside its subfolder:
    - MinUI: `.res/` folders with 300px width scaling
    - NextUI: `.media/` folders without scaling
 6. PICO-8 folders skip steps 3-4: each `.p8.png` cart (or the `.p8.png` beside a `.p8` text cart) is copied unchanged to `.res/` or `.media/`

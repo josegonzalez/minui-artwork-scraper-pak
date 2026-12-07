@@ -34,9 +34,13 @@ Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of em
 - If there are no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt matches the roms again.
 - By default, `snap` (image screenshots) are the art type downloaded, but `title` and `boxart` can also be used.
 - Images are copied from the `Artwork` directory cache to the `.media` (NextUI) or `.res` (MinUI) folder.
+- Roms in subfolders of an emulator folder, such as `Hacks` or `0-Z/A`, are scraped at every depth. Their images are copied to the `.media` or `.res` folder inside their own subfolder, and each subfolder's `map.txt` applies to the roms beside it. Subfolders do not get artwork of their own.
+- A folder holding a `.cue` or `.m3u` with the same name, such as `Final Fantasy VII (USA)/Final Fantasy VII (USA).m3u`, is treated as a single game, and its image is copied beside the folder.
 - Rom names do not need to be the same as image names, but matches will occasionally be incorrect. In such cases, you may delete the image manually in the correct `.media` (NextUI) or `.res` (MinUI) folder.
 - NextUI will scale images appropriately for the screen in software.
 - MinUI does not perform image scaling, and image scaling is performed during the copy step using `graphicsmagick`.
+
+The "Delete Artwork" option removes artwork from the emulator folder and its subfolders, either all at once or one image at a time. Images in subfolders are listed with their subfolder, such as `Hacks/Advance Wars (USA).png`. NextUI folder backgrounds (`bg.png` and `bglist.png`) are kept.
 
 > [!WARNING]
 > Please note that it is currently not possible to exit out of the scraping process once it has started. You may need to power down your device to force-exit scraping.
@@ -45,6 +49,7 @@ Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of em
 
 PICO-8 carts saved as `.p8.png` files are already images of the cart, so they are copied over as their own artwork instead of being downloaded. Emulator folders tagged `(P8)`, `(PICO)` or `(PICO8)` offer a single "Copy Cart Images" option in place of the download options.
 
+- Carts in subfolders are copied too, to the image folder inside their own subfolder.
 - Each `.p8.png` cart is copied unchanged to the `.media` (NextUI) or `.res` (MinUI) folder. Cart images are not resized on MinUI.
 - A text cart (`.p8`) uses the `.p8.png` cart of the same name beside it, if there is one, and is skipped otherwise.
 - Existing artwork is replaced each time, so changed carts update their images.
