@@ -8,9 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/josegonzalez/minui-artwork-scraper-pak/internal/matcher"
 	"github.com/josegonzalez/minui-artwork-scraper-pak/internal/source"
 )
 
@@ -18,12 +20,19 @@ import (
 // and matches.
 func runMatcher(t *testing.T, tag, roms string, handler http.HandlerFunc) (int, string, string) {
 	t.Helper()
+	return runMatcherWithTagMap(t, tag, "", roms, handler)
+}
+
+// runMatcherWithTagMap runs the command like runMatcher, with a tag map file holding
+// the given mappings.
+func runMatcherWithTagMap(t *testing.T, tag, tagMap, roms string, handler http.HandlerFunc) (int, string, string) {
+	t.Helper()
 	server := httptest.NewServer(handler)
 	defer server.Close()
 
 	directory := t.TempDir()
 	path := func(name string) string { return filepath.Join(directory, name) }
-	for name, content := range map[string]string{"roms": roms, "hosts": server.URL + "\n"} {
+	for name, content := range map[string]string{"roms": roms, "hosts": server.URL + "\n", "tag-map.txt": tagMap} {
 		if err := os.WriteFile(path(name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -33,6 +42,7 @@ func runMatcher(t *testing.T, tag, roms string, handler http.HandlerFunc) (int, 
 	code := run([]string{
 		"-tag", tag, "-type", "boxart", "-roms", path("roms"), "-hosts", path("hosts"),
 		"-cache", path("cache"), "-token", path("token"), "-output", path("output"),
+		"-tagmap", path("tag-map.txt"),
 	}, &stdout, &stderr)
 
 	output, err := os.ReadFile(path("output"))
@@ -94,6 +104,67 @@ func TestRunUnsupportedTag(t *testing.T) {
 	code, message, output := runMatcher(t, "NOPE", "Game.zip\n", serveGame)
 	if code != exitSuccess || message != "" || output != "" {
 		t.Errorf("got %d, %q, %q", code, message, output)
+	}
+}
+
+func TestRunWithMappedTag(t *testing.T) {
+	tagMap := "# custom emulators\nMYGBA\tGBA\nOTHER\tNOPE\n"
+	code, message, output := runMatcherWithTagMap(t, "MYGBA", tagMap, "Gunpey (Japan).gba\n", serveGame)
+	want := "Gunpey (Japan).gba\t/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Gunpey%20%28Japan%29.png\n"
+	if code != exitSuccess || message != "" || output != want {
+		t.Errorf("got %d, %q, %q", code, message, output)
+	}
+}
+
+func TestRunWithMappedKnownTag(t *testing.T) {
+	// a mapping replaces the systems of a known tag
+	code, message, output := runMatcherWithTagMap(t, "GB", "GB\tGBA\n", "Gunpey (Japan).gba\n", serveGame)
+	want := "Gunpey (Japan).gba\t/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Gunpey%20%28Japan%29.png\n"
+	if code != exitSuccess || message != "" || output != want {
+		t.Errorf("got %d, %q, %q", code, message, output)
+	}
+}
+
+func TestRunTags(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"-tags"}, &stdout, &stderr); code != exitSuccess {
+		t.Fatalf("got %d: %s", code, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\n")
+	if len(lines) != len(matcher.KnownTags()) {
+		t.Errorf("got %d tags, want %d", len(lines), len(matcher.KnownTags()))
+	}
+	for _, want := range []string{"GBA\tNintendo - Game Boy Advance", "SGB\tNintendo - Game Boy, Nintendo - Game Boy Color"} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("missing %q in %q", want, stdout.String())
+		}
+	}
+}
+
+func TestRunResolve(t *testing.T) {
+	tagMap := filepath.Join(t.TempDir(), "tag-map.txt")
+	if err := os.WriteFile(tagMap, []byte("MYGB\tGB\nBROKEN\tNOPE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"-tag", "MYGB", "-tagmap", tagMap}, exitSuccess, "GB\n"},
+		{[]string{"-tag", "GBA", "-tagmap", tagMap}, exitSuccess, "GBA\n"},
+		{[]string{"-tag", "GBA"}, exitSuccess, "GBA\n"},
+		{[]string{"-tag", "OTHER", "-tagmap", tagMap}, exitFailure, "OTHER\n"},
+		{[]string{"-tag", "BROKEN", "-tagmap", tagMap}, exitFailure, "BROKEN\n"},
+		{[]string{"-tag", "MYGB", "-tagmap", tagMap + ".missing"}, exitFailure, "MYGB\n"},
+	}
+	for _, test := range tests {
+		var stdout, stderr bytes.Buffer
+		code := run(append([]string{"-resolve"}, test.args...), &stdout, &stderr)
+		if code != test.code || stdout.String() != test.want {
+			t.Errorf("%v: got %d, %q", test.args, code, stdout.String())
+		}
 	}
 }
 

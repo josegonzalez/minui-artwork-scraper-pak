@@ -58,22 +58,24 @@ To test on a device, you need:
    - Progress screens use `show_progress`, which shows a `STOP` button on B. Pressing it kills the running `artwork-matcher` or `curl` (started through `run_cancellable`) and returns to the emulator list
    - Image processing and placement in `.res` (MinUI) or `.media` (NextUI) folders
    - PICO-8 folders (tagged `P8`, `PICO` or `PICO8`) get a "Copy Cart Images" action instead, which copies `.p8.png` carts unchanged as their own artwork without matching or downloading
+   - Other folders get a `System: <tag>` action that maps the folder's tag to a known tag, saved in `tag-map.txt`. Downloading for a folder whose tag is unknown and unmapped asks for a system first
 
 2. **artwork-matcher** (`cmd/artwork-matcher`) - Go binary, standard library only, ported from `libretro-image-matching-server`
    - `internal/matcher`: matches ROM filenames to thumbnail names
    - `internal/source`: lists thumbnails from the custom, GitHub and Libretro hosts, and caches the listings
    - `internal/screenscraper`: looks up ROMs on ScreenScraper (`jeuInfos.php`, then `jeuRecherche.php` matched with `internal/matcher`), hashing files up to 64 MB, and downloads its images. Folder tags map to ScreenScraper systems through the libretro system names of `matcher.Systems`
    - `-source screenscraper` matches with ScreenScraper, reading the credentials from the files in `-credentials` and hashing ROMs under `-romdir`. `-fetch <url> -output <file>` downloads one ScreenScraper image, adding the credentials, converting jpeg to png, and exiting 60 like curl when the clock is wrong
+   - `-tagmap <file>` maps folder tags to known tags (`MYGB<TAB>GB` per line) before looking up systems, for both sources. A mapping also overrides a known tag. `-tags` prints the known tags with their systems, and `-resolve` prints the tag `-tag` is matched with, exiting 1 when it is not a known tag
    - Input: ROM paths relative to the emulator folder, one per line, each optionally followed by a tab and its `map.txt` display name, which is matched before the filename. ROMs in subfolders are matched by their filename
    - Output: Tab-delimited file with ROM name to artwork URL mappings. Messages for the user go to stdout, logs to stderr
    - Exit codes: 0 complete, 1 no listing available, 2 invalid usage, 3 some matches may be missing (used for the run, but not cached)
 
 3. **Caching Strategy**
-   - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`, cleared when the thumbnail hosts change. ScreenScraper matches are in its `screenscraper/` subfolder, cleared when the preferred region changes
+   - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`, cleared when the thumbnail hosts change. A folder's matches are dropped when its rom list or the tag it resolves to (saved as `{ROM_FOLDER}.tag`) changes. ScreenScraper matches are in its `screenscraper/` subfolder, cleared when the preferred region changes
    - ScreenScraper lookups and ROM hashes: `$SDCARD_PATH/Artwork/.cache/screenscraper/`, games kept until the URL cache is cleared, misses retried after a week
    - Thumbnail listings: `$SDCARD_PATH/Artwork/.cache/listings/`, fetched again after a day
    - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/` (`{ROM_FOLDER}/screenscraper/{ART_TYPE}/` for ScreenScraper), in the same subfolders as their ROMs
-   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`source`, `custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`, `minui-image-width`, `screenscraper-dev-id`, `screenscraper-dev-password`, `screenscraper-username`, `screenscraper-password`, `screenscraper-region`, `screenscraper-mix`). `launch.sh` runs with `set -x`, so never put the GitHub token or the ScreenScraper credentials in a variable or argument, and `artwork-matcher` never logs a url or error holding them
+   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`source`, `custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`, `minui-image-width`, `screenscraper-dev-id`, `screenscraper-dev-password`, `screenscraper-username`, `screenscraper-password`, `screenscraper-region`, `screenscraper-mix`, `tag-map.txt`). `launch.sh` runs with `set -x`, so never put the GitHub token or the ScreenScraper credentials in a variable or argument, and `artwork-matcher` never logs a url or error holding them
 
 4. **Platform Detection**
    - Supports `arm` and `arm64` architectures

@@ -30,7 +30,7 @@ Use the correct platform for your device.
 Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of emulator folders with roms inside will be populated, with "Settings" and "Cache Management" options at the top. Selecting an emulator and choosing an option to download artwork will match rom names to images on the device, and the matches will be cached to disk for later usage. Once the cache is populated, all the matched images will be downloaded and moved into the correct folder for either MinUI or NextUI.
 
 - Images are downloaded from the enabled thumbnail hosts (see [Thumbnail hosts](#thumbnail-hosts)), or from ScreenScraper when it is the selected source (see [ScreenScraper](#screenscraper)), and cached locally to an `Artwork` directory.
-- Roms are matched again when they are added to or removed from an emulator folder, when the folder's `map.txt` changes, and when the thumbnail hosts are changed.
+- Roms are matched again when they are added to or removed from an emulator folder, when the folder's `map.txt` changes, when the system of the folder's tag changes, and when the thumbnail hosts are changed.
 - If there are no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt matches the roms again.
 - Press `B` (STOP) while artwork is being matched, downloaded or copied to stop and return to the list of emulator folders. Images that were already downloaded stay cached for the next run, but are not copied until then.
 - By default, `snap` (image screenshots) are the art type downloaded, but `title` and `boxart` can also be used.
@@ -55,6 +55,14 @@ PICO-8 carts saved as `.p8.png` files are already images of the cart, so they ar
 - A text cart (`.p8`) uses the `.p8.png` cart of the same name beside it, if there is one, and is skipped otherwise.
 - Existing artwork is replaced each time, so changed carts update their images.
 - No thumbnail hosts are used, so this works without a network connection.
+
+### Custom emulator tags
+
+Emulator folders are matched to systems through their tag, such as `GBA` in `Game Boy Advance (GBA)`. The action menu of an emulator folder shows the tag its roms are matched with as `System: GBA`, or `System: none` when the pak does not know the folder's tag. Selecting it lists the tags the pak knows along with their systems, such as `GB - Nintendo - Game Boy`, to match the folder's roms with instead. `None` removes the mapping.
+
+Downloading artwork for a folder whose tag is unknown, such as `Game Boy (MYGB)`, asks for a system first. Pressing `B` or picking `None` cancels the download.
+
+Mappings are saved on the SD card in `.userdata/$PLATFORM/Artwork Scraper/tag-map.txt`, which can also be edited by hand. Each line holds a folder tag and a known tag separated by a tab, such as `MYGB<TAB>GB`, and lines starting with `#` are ignored. A mapping applies to both sources, and also replaces the systems of a tag the pak knows, so a `GB` folder mapped to `SGB` is matched with both Game Boy and Game Boy Color images. Roms are matched again the next time artwork is downloaded after a folder's mapping changes.
 
 ### Sources
 
@@ -123,7 +131,7 @@ Roms are matched as follows:
 - Roms are looked up as many at a time as the account allows, up to 4.
 - When the daily request limit is reached, the images that were matched so far are downloaded, and the remaining roms are matched on the next scrape.
 
-Emulator folders are matched to ScreenScraper systems through the same tags as the libretro thumbnails. Systems ScreenScraper does not have, such as Quake, show a message instead.
+Emulator folders are matched to ScreenScraper systems through the same tags as the libretro thumbnails, including [custom emulator tags](#custom-emulator-tags). Systems ScreenScraper does not have, such as Quake, show a message instead.
 
 ### Cache Management
 

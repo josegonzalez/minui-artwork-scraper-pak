@@ -126,6 +126,8 @@ action_menu() {
         if is_screenscraper_source; then
             echo "Download Mix as Artwork" >>/tmp/action.list
         fi
+        system_tag="$(resolve_tag "$ROM_FOLDER")" || system_tag="none"
+        echo "System: $system_tag" >>/tmp/action.list
     fi
     echo "Delete Artwork" >>/tmp/action.list
 
@@ -813,6 +815,17 @@ fetch_artwork() {
         rm -f "$cache_directory/$ROM_FOLDER."*.out.txt
     fi
 
+    # drop them too when the folder's tag is matched with another known tag, after
+    # its mapping changed
+    tag_file="$cache_directory/$ROM_FOLDER.tag"
+    resolve_tag "$ROM_FOLDER" >"$tag_file.new"
+    if [ -f "$tag_file" ] && cmp -s "$tag_file" "$tag_file.new"; then
+        rm -f "$tag_file.new"
+    else
+        mv -f "$tag_file.new" "$tag_file"
+        rm -f "$cache_directory/$ROM_FOLDER."*.out.txt
+    fi
+
     if [ "$REFRESH_CACHE" = "true" ] || ! has_matches "$artwork_file"; then
         # new matches are only saved when complete, so that the next run tries again
         rm -f "$artwork_file"
@@ -823,13 +836,14 @@ fetch_artwork() {
                 -type "$ART_TYPE" -roms "$rom_file" -romdir "$SDCARD_PATH/Roms/$ROM_FOLDER" \
                 -output "$new_matches" -credentials "$(settings_dir)" \
                 -region "$(get_screenscraper_region)" -softname "$(screenscraper_softname)" \
-                -cache "$SDCARD_PATH/Artwork/.cache/screenscraper" -cacert "$CA_BUNDLE")"
+                -cache "$SDCARD_PATH/Artwork/.cache/screenscraper" -cacert "$CA_BUNDLE" \
+                -tagmap "$(tag_map_file)")"
         else
             listing_hosts >"$hosts_file.listing"
             matcher_message="$(run_cancellable artwork-matcher -tag "$emu_name" -type "$ART_TYPE" \
                 -roms "$rom_file" -hosts "$hosts_file.listing" -output "$new_matches" \
                 -cache "$SDCARD_PATH/Artwork/.cache/listings" -cacert "$CA_BUNDLE" \
-                -token "$(settings_dir)/github-token")"
+                -token "$(settings_dir)/github-token" -tagmap "$(tag_map_file)")"
         fi
         exit_code=$?
         if scrape_cancelled; then
@@ -1400,9 +1414,17 @@ choose_from_list() {
     title="$1"
     shift
 
-    rm -f /tmp/choice.list /tmp/choice-output
+    rm -f /tmp/choice.list
     printf '%s\n' "$@" >/tmp/choice.list
+    choose_from_file "$title"
+}
 
+# choose_from_file shows the options in /tmp/choice.list, printing the one that
+# was picked
+choose_from_file() {
+    title="$1"
+
+    rm -f /tmp/choice-output
     killall minui-presenter >/dev/null 2>&1 || true
     if ! minui-list --disable-auto-sleep --item-key "choices" --file "/tmp/choice.list" --format text --cancel-text "BACK" --title "$title" --write-location /tmp/choice-output --write-value state 1>&2; then
         rm -f /tmp/choice.list /tmp/choice-output
@@ -1413,6 +1435,69 @@ choose_from_list() {
     selected_index="$(echo "$output" | jq -r '.selected')"
     echo "$output" | jq -r ".choices[$selected_index].name"
     rm -f /tmp/choice.list /tmp/choice-output
+}
+
+# tag_map_file prints the file mapping custom emulator tags to known tags
+tag_map_file() {
+    echo "$(settings_dir)/tag-map.txt"
+}
+
+# resolve_tag prints the known tag the roms of a folder are matched with, failing
+# when its tag is neither known nor mapped to a known tag
+resolve_tag() {
+    artwork-matcher -resolve -tag "$(get_emu_name "$1")" -tagmap "$(tag_map_file)"
+}
+
+# set_tag_mapping maps a folder tag to a known tag, or removes its mapping when
+# the known tag is empty or the tag itself
+set_tag_mapping() {
+    mapped_tag="$1" mapped_target="$2"
+    map_file="$(tag_map_file)"
+
+    mkdir -p "$(settings_dir)"
+    if [ -f "$map_file" ]; then
+        # keys are compared without surrounding spaces, like artwork-matcher does
+        awk -F '\t' -v tag="$mapped_tag" '{ key = $1; gsub(/^ +| +$/, "", key) } key != tag' "$map_file" >"$map_file.tmp"
+        mv -f "$map_file.tmp" "$map_file"
+    fi
+
+    if [ -n "$mapped_target" ] && [ "$mapped_target" != "$mapped_tag" ]; then
+        printf '%s\t%s\n' "$mapped_tag" "$mapped_target" >>"$map_file"
+    fi
+}
+
+# pick_system asks which known tag the roms of a folder are matched with. it runs
+# in the main shell, so its variables are kept apart from the selected folder
+pick_system() {
+    folder_tag="$(get_emu_name "$1")"
+
+    rm -f /tmp/choice.list
+    {
+        echo "None"
+        artwork-matcher -tags | awk -F '\t' '{ print $1 " - " $2 }'
+    } >/tmp/choice.list
+    system_choice="$(choose_from_file "System for $folder_tag")" || return 1
+
+    if [ "$system_choice" = "None" ]; then
+        set_tag_mapping "$folder_tag" ""
+        show_message "System for $folder_tag cleared" 2
+        return 0
+    fi
+
+    system_tag="${system_choice%% - *}"
+    set_tag_mapping "$folder_tag" "$system_tag"
+    show_message "System for $folder_tag set to $system_tag" 2
+}
+
+# ensure_system succeeds when the roms of a folder can be matched, asking for a
+# system first when its tag is unknown
+ensure_system() {
+    if resolve_tag "$1" >/dev/null; then
+        return 0
+    fi
+
+    pick_system "$1" || return 1
+    resolve_tag "$1" >/dev/null
 }
 
 edit_screenscraper_region() {
@@ -1628,6 +1713,19 @@ main() {
         if [ $? -ne 0 ]; then
             continue
         fi
+
+        case "$action" in
+        "System:"*)
+            pick_system "$selection"
+            continue
+            ;;
+        "Download "*)
+            # roms of an unknown tag are only matched once a system is picked
+            if ! ensure_system "$selection"; then
+                continue
+            fi
+            ;;
+        esac
 
         # a scrape stopped with B only stops itself
         rm -f "$SCRAPE_CANCEL_FILE"

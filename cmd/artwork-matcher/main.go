@@ -68,8 +68,28 @@ func run(args []string, stdout, stderr io.Writer) int {
 	region := flags.String("region", "", "ScreenScraper region to prefer, after the regions of a rom")
 	softName := flags.String("softname", "Artwork Scraper", "name ScreenScraper knows this software by")
 	fetchURL := flags.String("fetch", "", "download this ScreenScraper image to -output instead of matching")
+	tagMapFile := flags.String("tagmap", "", "file mapping a custom tag to a known tag per line, separated by a tab, ignored when it does not exist")
+	listTags := flags.Bool("tags", false, "print the known tags and their systems instead of matching")
+	resolve := flags.Bool("resolve", false, "print the known tag -tag is matched with instead of matching, exiting 1 when there is none")
 	if err := flags.Parse(args); err != nil {
 		return exitUsage
+	}
+
+	if *listTags {
+		for _, known := range matcher.KnownTags() {
+			fmt.Fprintf(stdout, "%s\t%s\n", known, strings.Join(matcher.Systems(known), ", "))
+		}
+		return exitSuccess
+	}
+
+	// roms are matched with the known tag their folder's tag is mapped to
+	matchTag := matcher.ResolveTag(*tag, readTagMap(*tagMapFile))
+	if *resolve {
+		fmt.Fprintln(stdout, matchTag)
+		if !matcher.IsKnownTag(matchTag) {
+			return exitFailure
+		}
+		return exitSuccess
 	}
 
 	roots, err := readCertificates(*caFile)
@@ -98,7 +118,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		client := newScreenScraperClient(roots, *credentialsDir, *softName)
 		client.CacheDir = *cacheDir
 		return matchScreenScraper(client, scrape{
-			tag: *tag, artType: *artType, region: *region, romDir: *romDir, lines: lines, output: *outputFile,
+			tag: matchTag, folderTag: *tag, artType: *artType, region: *region, romDir: *romDir, lines: lines, output: *outputFile,
 		}, stdout)
 	default:
 		log.Printf("unknown source %q", *sourceName)
@@ -130,7 +150,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	roms, names := matcher.ParseRoms(lines)
-	matches, err := match(client, *tag, folder, roms, names)
+	matches, err := match(client, matchTag, folder, roms, names)
 
 	var messages []string
 	if client.TokenRejected {
@@ -201,6 +221,27 @@ func failureMessage(err error) string {
 		return "Secure connection failed, check the date and time"
 	}
 	return "Unable to fetch the list of artwork"
+}
+
+// readTagMap reads the tag mappings of a file, which are empty when it does not
+// exist. Lines that are not a mapping to a known tag are logged and skipped.
+func readTagMap(path string) map[string]string {
+	if path == "" {
+		return nil
+	}
+	lines, err := readLines(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Print(err)
+		}
+		return nil
+	}
+
+	tagMap, ignored := matcher.ParseTagMap(lines)
+	for _, line := range ignored {
+		log.Printf("ignoring tag mapping %q: expected a tag, a tab and a known tag", line)
+	}
+	return tagMap
 }
 
 // readLines returns the lines of a file that are not blank, without surrounding
