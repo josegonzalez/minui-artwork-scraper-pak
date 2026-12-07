@@ -1,7 +1,9 @@
 // Command artwork-matcher matches the roms of an emulator to thumbnail urls.
 //
-// Matches are written to a file as tab-separated rom filenames and image urls. A
-// message for the user, if any, is printed to stdout, and logs to stderr.
+// Matches are written to a file as tab-separated rom paths and image urls. Rom paths
+// are relative to the rom folder, so that roms in subfolders are matched by their
+// filename. A message for the user, if any, is printed to stdout, and logs to
+// stderr.
 package main
 
 import (
@@ -45,7 +47,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	tag := flags.String("tag", "", "tag of the rom folder, such as GBA")
 	artType := flags.String("type", "snap", "artwork type: boxart, snap or title")
-	romsFile := flags.String("roms", "", "file with a rom filename per line, optionally followed by a tab and its display name")
+	romsFile := flags.String("roms", "", "file with a rom path relative to the rom folder per line, optionally followed by a tab and its display name")
 	hostsFile := flags.String("hosts", "", "file with a thumbnail host per line, in the order to list them")
 	outputFile := flags.String("output", "", "file to write matches to")
 	cacheDir := flags.String("cache", "", "directory to cache listings in")

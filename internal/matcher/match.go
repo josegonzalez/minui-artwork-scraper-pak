@@ -3,6 +3,7 @@ package matcher
 
 import (
 	"maps"
+	"path"
 	"slices"
 	"strings"
 )
@@ -33,13 +34,13 @@ func (l *Listing) Add(name, url string) {
 	l.URLs[name] = url
 }
 
-// FilterRoms returns the files that are roms.
+// FilterRoms returns the files that are roms. Files are paths relative to the rom
+// folder, and those inside hidden or disabled folders are left out.
 func FilterRoms(files []string) []string {
 	var roms []string
 	for _, file := range files {
 		file = strings.TrimSpace(file)
-		if file == "" || strings.HasPrefix(file, ".") || strings.HasSuffix(file, ".disabled") ||
-			file == "map.txt" || file == "neogeo.zip" {
+		if file == "" || !isRom(file) {
 			continue
 		}
 		roms = append(roms, file)
@@ -47,8 +48,19 @@ func FilterRoms(files []string) []string {
 	return roms
 }
 
-// ParseRoms parses lines of rom filenames, each optionally followed by a tab and the
-// display name map.txt gives the rom. It returns the roms, along with their display
+// isRom reports whether a path relative to the rom folder is a rom.
+func isRom(file string) bool {
+	for segment := range strings.SplitSeq(file, "/") {
+		if strings.HasPrefix(segment, ".") || strings.HasSuffix(segment, ".disabled") {
+			return false
+		}
+	}
+	name := path.Base(file)
+	return name != "map.txt" && name != "neogeo.zip"
+}
+
+// ParseRoms parses lines of rom paths relative to the rom folder, each optionally
+// followed by a tab and the display name map.txt gives the rom. It returns the roms, along with their display
 // names. Roms map.txt hides, with a display name starting with a period, are left
 // out.
 func ParseRoms(lines []string) ([]string, map[string]string) {
@@ -71,13 +83,13 @@ func ParseRoms(lines []string) ([]string, map[string]string) {
 // NeedsArcadeTitles reports whether any of a tag's roms can only be matched through
 // the titles of arcade short names.
 func NeedsArcadeTitles(tag string, roms []string) bool {
-	return tag == arcadeTag && slices.ContainsFunc(roms, isShortName)
+	return tag == arcadeTag && slices.ContainsFunc(roms, func(rom string) bool { return isShortName(path.Base(rom)) })
 }
 
-// Match matches roms to thumbnails, returning a mapping of rom filename to image
-// url. Roms are matched by their display name in names first, then by their
-// filename. The listings are keyed by system, and arcadeTitles maps arcade short
-// names to game titles.
+// Match matches roms to thumbnails, returning a mapping of rom path to image url.
+// Roms are paths relative to the rom folder, matched by their display name in names
+// first, then by their filename. The listings are keyed by system, and arcadeTitles
+// maps arcade short names to game titles.
 func Match(tag string, roms []string, names map[string]string, listings map[string]*Listing, arcadeTitles map[string]string) map[string]string {
 	systems := Systems(tag)
 
@@ -98,7 +110,7 @@ func Match(tag string, roms []string, names map[string]string, listings map[stri
 	var aliasNames []string
 	for _, rom := range roms {
 		if name := names[rom]; name != "" {
-			alias := namedTitle(rom, name)
+			alias := namedTitle(path.Base(rom), name)
 			if aliases[alias] == nil {
 				aliasNames = append(aliasNames, alias)
 			}
@@ -111,11 +123,30 @@ func Match(tag string, roms []string, names map[string]string, listings map[stri
 		}
 	}
 
-	unmatched := slices.DeleteFunc(slices.Clone(roms), func(rom string) bool { return matches[rom] != "" })
-	if tag == arcadeTag {
-		unmatched = matchArcadeNames(unmatched, all, arcadeTitles, matches)
+	// roms in different subfolders with the same filename are matched once
+	paths := map[string][]string{}
+	var files []string
+	for _, rom := range roms {
+		if matches[rom] != "" {
+			continue
+		}
+		file := path.Base(rom)
+		if paths[file] == nil {
+			files = append(files, file)
+		}
+		paths[file] = append(paths[file], rom)
 	}
-	maps.Copy(matches, matchSystems(unmatched, systems, listings, all))
+
+	fileMatches := map[string]string{}
+	if tag == arcadeTag {
+		files = matchArcadeNames(files, all, arcadeTitles, fileMatches)
+	}
+	maps.Copy(fileMatches, matchSystems(files, systems, listings, all))
+	for file, url := range fileMatches {
+		for _, rom := range paths[file] {
+			matches[rom] = url
+		}
+	}
 	return matches
 }
 

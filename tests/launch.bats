@@ -30,6 +30,7 @@ setup() {
 teardown() {
     rm -f /tmp/artwork-hosts /tmp/artwork-hosts.listing /tmp/artwork-matches /tmp/settings.list /tmp/settings-output /tmp/keyboard-output
     rm -f /tmp/action.list /tmp/action-output /tmp/cart-roms
+    rm -f /tmp/images.list /tmp/images-output /tmp/confirm.list /tmp/confirm-output
     rm -rf /tmp/artwork-host-state
 }
 
@@ -37,7 +38,7 @@ PICO8_FOLDER="Pico-8 (P8)"
 
 # add_cart NAME [CONTENT] adds a cart to the PICO-8 folder
 add_cart() {
-    mkdir -p "$SDCARD_PATH/Roms/$PICO8_FOLDER"
+    mkdir -p "$(dirname "$SDCARD_PATH/Roms/$PICO8_FOLDER/$1")"
     printf '%s' "${2:-cart:$1}" >"$SDCARD_PATH/Roms/$PICO8_FOLDER/$1"
 }
 
@@ -45,8 +46,21 @@ cart_media_image() {
     echo "$SDCARD_PATH/Roms/$PICO8_FOLDER/.media/$1.png"
 }
 
+# add_rom PATH adds a rom, creating the subfolders in its path
 add_rom() {
+    mkdir -p "$(dirname "$SDCARD_PATH/Roms/$ROM_FOLDER/$1")"
     touch "$SDCARD_PATH/Roms/$ROM_FOLDER/$1"
+}
+
+# add_image PATH adds an image to the rom folder
+add_image() {
+    mkdir -p "$(dirname "$SDCARD_PATH/Roms/$ROM_FOLDER/$1")"
+    echo "image" >"$SDCARD_PATH/Roms/$ROM_FOLDER/$1"
+}
+
+# select_items INDEX... queues the items the fake minui-list selects
+select_items() {
+    printf '%s\n' "$@" >"$FAKE_LIST_SELECTIONS"
 }
 
 # add_match ROM_NAME URL adds a line to the matches of the fake artwork-matcher
@@ -365,6 +379,41 @@ media_image() {
     [ "$output" = "aw.gba" ]
 }
 
+@test "list_named_roms lists roms in subfolders with their own map.txt" {
+    add_rom "top.gba"
+    add_rom "Hacks/aw.gba"
+    add_rom "0-Z/A/Advance Wars (USA).gba"
+    printf 'aw.gba\tAdvance Wars\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/map.txt"
+    printf 'Hacks\tRom Hacks\ntop.gba\tTop Gear\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
+
+    run list_named_roms "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(printf '0-Z/A/Advance Wars (USA).gba\nHacks/aw.gba\tAdvance Wars\ntop.gba\tTop Gear')" ]
+}
+
+@test "list_named_roms skips hidden and disabled subfolders" {
+    add_rom "aw.gba"
+    add_rom ".Hidden/hidden.gba"
+    add_rom "Old.disabled/old.gba"
+    add_rom "Bios/bios.gba"
+    add_rom ".media/aw.png"
+    printf 'Bios\t.Bios\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
+
+    run list_named_roms "$ROM_FOLDER"
+    [ "$output" = "aw.gba" ]
+}
+
+@test "list_named_roms lists folders with a cue or m3u as one game" {
+    add_rom "Final Fantasy VII (USA)/Final Fantasy VII (USA).m3u"
+    add_rom "Final Fantasy VII (USA)/Final Fantasy VII (USA) (Disc 1).chd"
+    add_rom "Hacks/Metal Gear Solid (USA)/Metal Gear Solid (USA).cue"
+    add_rom "Hacks/Metal Gear Solid (USA)/Metal Gear Solid (USA).bin"
+    printf 'Final Fantasy VII (USA)\tFF7\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
+
+    run list_named_roms "$ROM_FOLDER"
+    [ "$output" = "$(printf 'Final Fantasy VII (USA)\tFF7\nHacks/Metal Gear Solid (USA)')" ]
+}
+
 @test "fetch_artwork sends display names and matches again when map.txt changes" {
     add_rom "aw.gba"
     printf 'aw.gba\tAdvance Wars\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/map.txt"
@@ -588,6 +637,127 @@ media_image() {
     [ "$(last_message)" = "Copied 1 images for 1 roms" ]
 }
 
+@test "fetch_artwork copies images into subfolders for nextui" {
+    add_rom "Hacks/Advance Wars (USA).gba"
+    add_rom "Hacks/Empty/.keep"
+    add_match "Hacks/Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+    [ "$(cat "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.in.txt")" = "Hacks/Advance Wars (USA).gba" ]
+    [ -f "$(artwork_cache "Hacks/Advance Wars (USA).gba")" ]
+    [ "$(cat "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.media/Advance Wars (USA).png")" = "png:$GITHUB_URL" ]
+    [ ! -d "$SDCARD_PATH/Roms/$ROM_FOLDER/.media" ]
+}
+
+@test "fetch_artwork copies images into subfolders for minui" {
+    export PLATFORM="tg5040"
+    add_rom "0-Z/A/Advance Wars (USA).gba"
+    add_match "0-Z/A/Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/0-Z/A/.res/Advance Wars (USA).gba.png" ]
+}
+
+@test "fetch_artwork copies the image of a game folder beside it" {
+    add_rom "Dr. Mario (USA)/Dr. Mario (USA).m3u"
+    add_match "Dr. Mario (USA)" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ -f "$(media_image "Dr")" ]
+    [ ! -d "$SDCARD_PATH/Roms/$ROM_FOLDER/Dr. Mario (USA)/.media" ]
+
+    export PLATFORM="tg5040"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/.res/Dr. Mario (USA).png" ]
+}
+
+@test "fetch_artwork matches roms in subfolders with the real artwork-matcher" {
+    mkdir -p "$BATS_TEST_TMPDIR/bin" "$SDCARD_PATH/Artwork/.cache/listings"
+    (cd "$BATS_TEST_DIRNAME/.." && go build -o "$BATS_TEST_TMPDIR/bin/artwork-matcher" ./cmd/artwork-matcher)
+    export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+    CA_BUNDLE=""
+
+    printf '%s\t%s\n' "Advance Wars (USA)" "$GITHUB_URL" \
+        >"$SDCARD_PATH/Artwork/.cache/listings/raw.githubusercontent.com_libretro-thumbnails.Nintendo - Game Boy Advance.Named_Boxarts.txt"
+    add_rom "Hacks/aw.gba"
+    printf 'aw.gba\tAdvance Wars\n' >"$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/map.txt"
+    add_rom "0-Z/A/Advance Wars (U) [!].gba"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 2 images for 2 roms" ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.media/aw.png" ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/0-Z/A/.media/Advance Wars (U) [!].png" ]
+}
+
+@test "delete_all_images removes artwork in subfolders and keeps backgrounds" {
+    add_image ".media/top.png"
+    add_image ".media/bg.png"
+    add_image "Hacks/.media/aw.png"
+    add_image "Hacks/.media/bglist.png"
+    add_image "0-Z/A/.res/aw.gba.png"
+    add_image "Hacks/aw.png"
+    mkdir -p "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/Hacks"
+    select_items 0
+
+    run delete_all_images "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "All images deleted" ]
+    [ ! -e "$SDCARD_PATH/Roms/$ROM_FOLDER/.media/top.png" ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/.media/bg.png" ]
+    [ ! -e "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.media/aw.png" ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.media/bglist.png" ]
+    [ ! -d "$SDCARD_PATH/Roms/$ROM_FOLDER/0-Z/A/.res" ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/aw.png" ]
+    [ ! -d "$SDCARD_PATH/Artwork/$ROM_FOLDER" ]
+}
+
+@test "select_images_to_delete lists images in subfolders and deletes their downloaded copies" {
+    add_image ".media/top.png"
+    add_image ".media/bg.png"
+    add_image "Hacks/.media/aw.png"
+    add_image "Hacks/.res/aw.gba.png"
+    add_image ".Hidden/.media/hidden.png"
+    mkdir -p "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/Hacks"
+    touch "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/Hacks/aw.gba.png"
+    touch "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/Hacks/aw.v2.gba.png"
+    touch "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/aw.gba.png"
+    select_items 0 0
+
+    run select_images_to_delete "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Image deleted" ]
+    [ "$(cat /tmp/images.list)" = "$(printf 'Hacks/aw.png\ntop.png')" ]
+    [ ! -e "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.media/aw.png" ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.res/aw.gba.png" ]
+    [ ! -e "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/Hacks/aw.gba.png" ]
+    [ -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/Hacks/aw.v2.gba.png" ]
+    [ -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/aw.gba.png" ]
+}
+
+@test "select_images_to_delete deletes images in subfolders for minui" {
+    export PLATFORM="tg5040"
+    add_image "Hacks/.res/aw.gba.png"
+    add_image "Hacks/.media/aw.png"
+    mkdir -p "$SDCARD_PATH/Artwork/$ROM_FOLDER/snap/Hacks"
+    touch "$SDCARD_PATH/Artwork/$ROM_FOLDER/snap/Hacks/aw.gba.png"
+    select_items 0 0
+
+    run select_images_to_delete "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$(cat /tmp/images.list)" = "Hacks/aw.gba.png" ]
+    [ ! -e "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.res/aw.gba.png" ]
+    [ ! -e "$SDCARD_PATH/Artwork/$ROM_FOLDER/snap/Hacks/aw.gba.png" ]
+}
+
 @test "is_pico8_folder accepts the PICO-8 tags" {
     is_pico8_folder "Pico-8 (P8)"
     is_pico8_folder "Pico-8 (pico8)"
@@ -688,4 +858,19 @@ media_image() {
     run copy_cart_images "$PICO8_FOLDER"
     [ "$status" -ne 0 ]
     [ "$(last_message)" = "No cart images found in $PICO8_FOLDER" ]
+}
+
+@test "copy_cart_images copies carts in subfolders" {
+    add_cart "game.p8.png"
+    add_cart "Demos/demo.p8.png"
+    add_cart "Demos/Jams/jam.p8"
+    add_cart "Demos/Jams/jam.p8.png"
+
+    run copy_cart_images "$PICO8_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 4 images for 4 roms" ]
+    [ -f "$(cart_media_image game.p8)" ]
+    [ "$(cat "$SDCARD_PATH/Roms/$PICO8_FOLDER/Demos/.media/demo.p8.png")" = "cart:Demos/demo.p8.png" ]
+    [ "$(cat "$SDCARD_PATH/Roms/$PICO8_FOLDER/Demos/Jams/.media/jam.png")" = "cart:Demos/Jams/jam.p8.png" ]
+    [ -f "$SDCARD_PATH/Roms/$PICO8_FOLDER/Demos/Jams/.media/jam.p8.png" ]
 }
