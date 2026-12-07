@@ -21,6 +21,12 @@ GITHUB_HOST="https://raw.githubusercontent.com/libretro-thumbnails"
 # HEAD is each repository's default branch, as some use master and others main
 GITHUB_BRANCH="HEAD"
 
+# the regions ScreenScraper images can be preferred from, and the mix images it
+# offers, matching artwork-matcher
+SCREENSCRAPER_REGIONS="us eu jp wor fr de sp it uk br kr au asi cn tw"
+SCREENSCRAPER_MIX_STYLES="mixrbv2 mixrbv1"
+DEFAULT_SCREENSCRAPER_MIX_STYLE="mixrbv2"
+
 # a host that fails this many downloads in a row without ever succeeding is
 # skipped for the rest of the run
 HOST_FAILURE_THRESHOLD=3
@@ -117,6 +123,9 @@ action_menu() {
         echo "Download Boxart as Artwork" >>/tmp/action.list
         echo "Download Title as Artwork" >>/tmp/action.list
         echo "Download Screenshot as Artwork" >>/tmp/action.list
+        if is_screenscraper_source; then
+            echo "Download Mix as Artwork" >>/tmp/action.list
+        fi
     fi
     echo "Delete Artwork" >>/tmp/action.list
 
@@ -237,6 +246,142 @@ set_minui_image_width() {
 
     mkdir -p "$(settings_dir)"
     echo "$1" >"$width_file"
+}
+
+# get_source prints where artwork comes from: libretro (the thumbnail hosts) or
+# screenscraper
+get_source() {
+    if [ "$(head -n 1 "$(settings_dir)/source" 2>/dev/null | tr -d '[:space:]')" = "screenscraper" ]; then
+        echo "screenscraper"
+    else
+        echo "libretro"
+    fi
+}
+
+# set_source saves where artwork comes from. each source keeps its own matches, so
+# switching back and forth matches nothing again.
+set_source() {
+    case "$1" in
+    libretro)
+        rm -f "$(settings_dir)/source"
+        ;;
+    screenscraper)
+        mkdir -p "$(settings_dir)"
+        echo "screenscraper" >"$(settings_dir)/source"
+        ;;
+    *) return 1 ;;
+    esac
+}
+
+is_screenscraper_source() {
+    [ "$(get_source)" = "screenscraper" ]
+}
+
+# source_name prints the name of the source shown in Settings
+source_name() {
+    if is_screenscraper_source; then
+        echo "ScreenScraper"
+    else
+        echo "Libretro"
+    fi
+}
+
+toggle_source() {
+    if is_screenscraper_source; then
+        set_source libretro
+    else
+        set_source screenscraper
+    fi
+}
+
+# screenscraper_matches_directory prints where ScreenScraper matches are kept, apart
+# from the libretro matches that change with the hosts
+screenscraper_matches_directory() {
+    echo "$SDCARD_PATH/Artwork/.cache/matches/screenscraper"
+}
+
+# forget_screenscraper_matches makes every emulator match again on its next
+# ScreenScraper scrape. lookups stay cached, so matching again needs no requests.
+forget_screenscraper_matches() {
+    rm -f "$(screenscraper_matches_directory)/"*.out.txt
+}
+
+# screenscraper_softname prints the name ScreenScraper knows this pak by
+screenscraper_softname() {
+    version="$(jq -r '.version // empty' "$PAK_DIR/pak.json" 2>/dev/null)"
+    echo "Artwork Scraper${version:+ $version}"
+}
+
+# has_screenscraper_dev_credentials succeeds when the developer id and password are
+# saved. the credentials are only checked for, never read into a variable.
+has_screenscraper_dev_credentials() {
+    [ -s "$(settings_dir)/screenscraper-dev-id" ] && [ -s "$(settings_dir)/screenscraper-dev-password" ]
+}
+
+# get_screenscraper_region prints the ScreenScraper region to prefer, or nothing
+get_screenscraper_region() {
+    region="$(head -n 1 "$(settings_dir)/screenscraper-region" 2>/dev/null | tr -d '[:space:]')"
+    for allowed_region in $SCREENSCRAPER_REGIONS; do
+        if [ "$region" = "$allowed_region" ]; then
+            echo "$region"
+            return 0
+        fi
+    done
+}
+
+# set_screenscraper_region saves the region to prefer, or clears it for auto. images
+# of the previous region are removed so they are not copied again.
+set_screenscraper_region() {
+    region="$1"
+    if [ "$region" = "auto" ]; then
+        region=""
+    fi
+    if [ -n "$region" ] && ! echo " $SCREENSCRAPER_REGIONS " | grep -q " $region "; then
+        return 1
+    fi
+    if [ "$region" = "$(get_screenscraper_region)" ]; then
+        return 0
+    fi
+
+    forget_screenscraper_matches
+    for cached_images in "$SDCARD_PATH/Artwork/"*/screenscraper; do
+        if [ -d "$cached_images" ]; then
+            rm -rf "$cached_images"
+        fi
+    done
+
+    if [ -z "$region" ]; then
+        rm -f "$(settings_dir)/screenscraper-region"
+        return 0
+    fi
+    mkdir -p "$(settings_dir)"
+    echo "$region" >"$(settings_dir)/screenscraper-region"
+}
+
+# get_mix_style prints the ScreenScraper mix image downloaded as artwork
+get_mix_style() {
+    style="$(head -n 1 "$(settings_dir)/screenscraper-mix" 2>/dev/null | tr -d '[:space:]')"
+    for allowed_style in $SCREENSCRAPER_MIX_STYLES; do
+        if [ "$style" = "$allowed_style" ]; then
+            echo "$style"
+            return 0
+        fi
+    done
+    echo "$DEFAULT_SCREENSCRAPER_MIX_STYLE"
+}
+
+# set_mix_style saves the mix image to download. each style is its own art type, so
+# their matches and images are already kept apart.
+set_mix_style() {
+    if ! echo " $SCREENSCRAPER_MIX_STYLES " | grep -q " $1 "; then
+        return 1
+    fi
+    if [ "$1" = "$DEFAULT_SCREENSCRAPER_MIX_STYLE" ]; then
+        rm -f "$(settings_dir)/screenscraper-mix"
+        return 0
+    fi
+    mkdir -p "$(settings_dir)"
+    echo "$1" >"$(settings_dir)/screenscraper-mix"
 }
 
 is_host_enabled() {
@@ -397,6 +542,47 @@ download_artwork() {
         done <"$hosts_file"
     fi
 
+    return 1
+}
+
+# download_screenscraper_artwork downloads an image found on ScreenScraper through
+# artwork-matcher, which adds the credentials, so that they are never logged. it is
+# tracked as a single host, skipped for the rest of the run like the others.
+download_screenscraper_artwork() {
+    destination="$1"
+    artwork_url="$2"
+    state_dir="$3"
+
+    if [ -f "$state_dir/screenscraper.down" ]; then
+        return 1
+    fi
+
+    run_cancellable artwork-matcher -fetch "$artwork_url" -output "$destination" \
+        -credentials "$(settings_dir)" -softname "$(screenscraper_softname)" -cacert "$CA_BUNDLE"
+    exit_code=$?
+    if [ "$exit_code" -eq 0 ]; then
+        touch "$state_dir/screenscraper.ok"
+        return 0
+    fi
+
+    # a download stopped with B is not a failure of the host
+    if scrape_cancelled; then
+        return 1
+    fi
+
+    if [ "$exit_code" -eq "$CURL_CERTIFICATE_ERROR" ]; then
+        touch "$state_dir/certificate-error"
+    fi
+
+    if [ ! -f "$state_dir/screenscraper.ok" ]; then
+        failures="$(cat "$state_dir/screenscraper.failures" 2>/dev/null || echo 0)"
+        failures=$((failures + 1))
+        echo "$failures" >"$state_dir/screenscraper.failures"
+        if [ "$failures" -ge "$HOST_FAILURE_THRESHOLD" ]; then
+            echo "Skipping ScreenScraper for the rest of this run after $failures failed downloads" 1>&2
+            touch "$state_dir/screenscraper.down"
+        fi
+    fi
     return 1
 }
 
@@ -586,18 +772,32 @@ stop_downloading() {
 
 fetch_artwork() {
     ROM_FOLDER="$1" ART_TYPE="${2:-snap}" REFRESH_CACHE="${3:-false}"
+    artwork_source="$(get_source)"
     cache_directory="$SDCARD_PATH/Artwork/.cache/matches"
+    artwork_directory="$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE"
+    # ScreenScraper matches and images are kept apart, so that switching sources
+    # never reuses the images of the other one
+    if [ "$artwork_source" = "screenscraper" ]; then
+        cache_directory="$(screenscraper_matches_directory)"
+        artwork_directory="$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/$ART_TYPE"
+    fi
     rom_file="$cache_directory/$ROM_FOLDER.in.txt"
     artwork_file="$cache_directory/$ROM_FOLDER.$ART_TYPE.out.txt"
-    artwork_directory="$SDCARD_PATH/Artwork/$ROM_FOLDER/$ART_TYPE"
     hosts_file="/tmp/artwork-hosts"
     state_dir="/tmp/artwork-host-state"
     emu_name="$(get_emu_name "$ROM_FOLDER")"
 
-    enabled_hosts >"$hosts_file"
-    if [ ! -s "$hosts_file" ]; then
-        show_message "No thumbnail hosts enabled" 4
-        return 1
+    if [ "$artwork_source" = "screenscraper" ]; then
+        if ! has_screenscraper_dev_credentials; then
+            show_message "Set the ScreenScraper developer id and password in Settings" 4
+            return 1
+        fi
+    else
+        enabled_hosts >"$hosts_file"
+        if [ ! -s "$hosts_file" ]; then
+            show_message "No thumbnail hosts enabled" 4
+            return 1
+        fi
     fi
 
     mkdir -p "$cache_directory"
@@ -618,11 +818,19 @@ fetch_artwork() {
         rm -f "$artwork_file"
         new_matches="/tmp/artwork-matches"
         rm -f "$new_matches"
-        listing_hosts >"$hosts_file.listing"
-        matcher_message="$(run_cancellable artwork-matcher -tag "$emu_name" -type "$ART_TYPE" \
-            -roms "$rom_file" -hosts "$hosts_file.listing" -output "$new_matches" \
-            -cache "$SDCARD_PATH/Artwork/.cache/listings" -cacert "$CA_BUNDLE" \
-            -token "$(settings_dir)/github-token")"
+        if [ "$artwork_source" = "screenscraper" ]; then
+            matcher_message="$(run_cancellable artwork-matcher -source screenscraper -tag "$emu_name" \
+                -type "$ART_TYPE" -roms "$rom_file" -romdir "$SDCARD_PATH/Roms/$ROM_FOLDER" \
+                -output "$new_matches" -credentials "$(settings_dir)" \
+                -region "$(get_screenscraper_region)" -softname "$(screenscraper_softname)" \
+                -cache "$SDCARD_PATH/Artwork/.cache/screenscraper" -cacert "$CA_BUNDLE")"
+        else
+            listing_hosts >"$hosts_file.listing"
+            matcher_message="$(run_cancellable artwork-matcher -tag "$emu_name" -type "$ART_TYPE" \
+                -roms "$rom_file" -hosts "$hosts_file.listing" -output "$new_matches" \
+                -cache "$SDCARD_PATH/Artwork/.cache/listings" -cacert "$CA_BUNDLE" \
+                -token "$(settings_dir)/github-token")"
+        fi
         exit_code=$?
         if scrape_cancelled; then
             rm -f "$new_matches"
@@ -679,7 +887,13 @@ fetch_artwork() {
         fi
 
         mkdir -p "$(dirname "$destination")"
-        if ! download_artwork "$destination" "$artwork_url" "$hosts_file" "$state_dir"; then
+        if [ "$artwork_source" = "screenscraper" ]; then
+            download_screenscraper_artwork "$destination" "$artwork_url" "$state_dir"
+        else
+            download_artwork "$destination" "$artwork_url" "$hosts_file" "$state_dir"
+        fi
+        downloaded=$?
+        if [ "$downloaded" -ne 0 ]; then
             # the image being downloaded when B was pressed was not downloaded
             if scrape_cancelled; then
                 stop_downloading "$((processed_count - 1))" "$match_count"
@@ -907,6 +1121,8 @@ delete_all_images() {
     # Delete cache files
     rm -f "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.in.txt"
     rm -f "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER."*.out.txt
+    rm -f "$(screenscraper_matches_directory)/$ROM_FOLDER.in.txt"
+    rm -f "$(screenscraper_matches_directory)/$ROM_FOLDER."*.out.txt
 
     sync
     show_message "All images deleted" 3
@@ -977,8 +1193,8 @@ delete_single_image() {
     image_stem="${image_file%.png}"
     detect_image_folder
 
-    # Delete from cache (all art types)
-    for art_type in snap title boxart; do
+    # Delete from cache (all art types of every source)
+    for art_type in snap title boxart screenscraper/snap screenscraper/title screenscraper/boxart screenscraper/mixrbv2 screenscraper/mixrbv1; do
         cache_directory="$SDCARD_PATH/Artwork/$ROM_FOLDER/$art_type/$image_directory"
         rm -f "$cache_directory$image_file"
 
@@ -1008,7 +1224,7 @@ delete_single_image() {
 
 clear_url_cache() {
     show_message "Clearing URL cache..." forever
-    rm -rf "$SDCARD_PATH/Artwork/.cache/matches" "$SDCARD_PATH/Artwork/.cache/listings"
+    rm -rf "$SDCARD_PATH/Artwork/.cache/matches" "$SDCARD_PATH/Artwork/.cache/listings" "$SDCARD_PATH/Artwork/.cache/screenscraper"
     sync
     show_message "URL cache cleared" 2
 }
@@ -1097,36 +1313,124 @@ edit_custom_host() {
     return 0
 }
 
-github_token_status() {
-    if [ -s "$(settings_dir)/github-token" ]; then
+# secret_status prints whether a secret is saved in a settings file, without
+# reading it
+secret_status() {
+    if [ -s "$(settings_dir)/$1" ]; then
         echo "set"
     else
         echo "none"
     fi
 }
 
-# edit_github_token saves a github token, or clears it when empty. every command is
-# logged, so the token is only moved between files and never held in a variable.
-edit_github_token() {
-    token_file="$(settings_dir)/github-token"
+github_token_status() {
+    secret_status github-token
+}
+
+# edit_secret saves a secret typed on the keyboard to a settings file, or clears it
+# when empty. every command is logged, so the secret is only moved between files and
+# never held in a variable. surrounding whitespace is trimmed, and inner spaces kept.
+edit_secret() {
+    secret_file="$(settings_dir)/$1"
+    title="$2"
     rm -f /tmp/keyboard-output
 
     killall minui-presenter >/dev/null 2>&1 || true
-    if ! minui-keyboard --disable-auto-sleep --title "GitHub token" --write-location /tmp/keyboard-output; then
+    if ! minui-keyboard --disable-auto-sleep --title "$title" --write-location /tmp/keyboard-output; then
         return 1
     fi
 
     mkdir -p "$(settings_dir)"
-    tr -d '[:space:]' </tmp/keyboard-output >"$token_file"
+    head -n 1 /tmp/keyboard-output | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' >"$secret_file"
     rm -f /tmp/keyboard-output
 
-    if [ -s "$token_file" ]; then
-        show_message "GitHub token saved" 2
+    if grep -q '[^[:space:]]' "$secret_file"; then
+        show_message "$title saved" 2
     else
-        rm -f "$token_file"
-        show_message "GitHub token cleared" 2
+        rm -f "$secret_file"
+        show_message "$title cleared" 2
     fi
     return 0
+}
+
+edit_github_token() {
+    edit_secret github-token "GitHub token"
+}
+
+# screenscraper_account_menu edits the ScreenScraper developer credentials, needed
+# for every request, and the optional user account
+screenscraper_account_menu() {
+    while true; do
+        {
+            echo "Developer ID: $(secret_status screenscraper-dev-id)"
+            echo "Developer password: $(secret_status screenscraper-dev-password)"
+            echo "Username: $(secret_status screenscraper-username)"
+            echo "Password: $(secret_status screenscraper-password)"
+        } >/tmp/screenscraper-account.list
+
+        killall minui-presenter >/dev/null 2>&1 || true
+        if ! minui-list --disable-auto-sleep --item-key "account" --file "/tmp/screenscraper-account.list" --format text --cancel-text "BACK" --title "ScreenScraper account" --write-location /tmp/screenscraper-account-output --write-value state; then
+            rm -f /tmp/screenscraper-account.list /tmp/screenscraper-account-output
+            return 0
+        fi
+
+        output="$(cat /tmp/screenscraper-account-output)"
+        selected_index="$(echo "$output" | jq -r '.selected')"
+        selection="$(echo "$output" | jq -r ".account[$selected_index].name")"
+
+        case "$selection" in
+        "Developer ID:"*)
+            edit_secret screenscraper-dev-id "ScreenScraper developer ID"
+            ;;
+        "Developer password:"*)
+            edit_secret screenscraper-dev-password "ScreenScraper developer password"
+            ;;
+        "Username:"*)
+            edit_secret screenscraper-username "ScreenScraper username"
+            ;;
+        "Password:"*)
+            edit_secret screenscraper-password "ScreenScraper password"
+            ;;
+        esac
+    done
+}
+
+# choose_from_list shows a list of options, printing the one that was picked
+choose_from_list() {
+    title="$1"
+    shift
+
+    rm -f /tmp/choice.list /tmp/choice-output
+    printf '%s\n' "$@" >/tmp/choice.list
+
+    killall minui-presenter >/dev/null 2>&1 || true
+    if ! minui-list --disable-auto-sleep --item-key "choices" --file "/tmp/choice.list" --format text --cancel-text "BACK" --title "$title" --write-location /tmp/choice-output --write-value state 1>&2; then
+        rm -f /tmp/choice.list /tmp/choice-output
+        return 1
+    fi
+
+    output="$(cat /tmp/choice-output)"
+    selected_index="$(echo "$output" | jq -r '.selected')"
+    echo "$output" | jq -r ".choices[$selected_index].name"
+    rm -f /tmp/choice.list /tmp/choice-output
+}
+
+edit_screenscraper_region() {
+    # shellcheck disable=SC2086
+    region="$(choose_from_list "Preferred region" auto $SCREENSCRAPER_REGIONS)" || return 1
+    if ! set_screenscraper_region "$region"; then
+        return 1
+    fi
+    show_message "Preferred region set to $region" 2
+}
+
+edit_mix_style() {
+    # shellcheck disable=SC2086
+    style="$(choose_from_list "Mix style" $SCREENSCRAPER_MIX_STYLES)" || return 1
+    if ! set_mix_style "$style"; then
+        return 1
+    fi
+    show_message "Mix style set to $style" 2
 }
 
 edit_minui_image_width() {
@@ -1157,11 +1461,20 @@ edit_minui_image_width() {
 settings_menu() {
     while true; do
         custom_host="$(get_custom_host)"
+        region="$(get_screenscraper_region)"
+        # only the settings of the selected source are shown
         {
-            echo "Custom host: ${custom_host:-none}"
-            echo "Libretro host: $(host_status libretro)"
-            echo "GitHub host: $(host_status github)"
-            echo "GitHub token: $(github_token_status)"
+            echo "Source: $(source_name)"
+            if is_screenscraper_source; then
+                echo "ScreenScraper account"
+                echo "Preferred region: ${region:-auto}"
+                echo "Mix style: $(get_mix_style)"
+            else
+                echo "Custom host: ${custom_host:-none}"
+                echo "Libretro host: $(host_status libretro)"
+                echo "GitHub host: $(host_status github)"
+                echo "GitHub token: $(github_token_status)"
+            fi
             echo "MinUI image width: $(get_minui_image_width)"
         } >/tmp/settings.list
 
@@ -1176,6 +1489,18 @@ settings_menu() {
         selection="$(echo "$output" | jq -r ".settings[$selected_index].name")"
 
         case "$selection" in
+        "Source:"*)
+            toggle_source
+            ;;
+        "ScreenScraper account")
+            screenscraper_account_menu
+            ;;
+        "Preferred region:"*)
+            edit_screenscraper_region
+            ;;
+        "Mix style:"*)
+            edit_mix_style
+            ;;
         "Custom host:"*)
             edit_custom_host
             ;;
@@ -1213,6 +1538,10 @@ cleanup() {
     rm -f /tmp/keyboard-output
     rm -f /tmp/image-width.list
     rm -f /tmp/image-width-output
+    rm -f /tmp/screenscraper-account.list
+    rm -f /tmp/screenscraper-account-output
+    rm -f /tmp/choice.list
+    rm -f /tmp/choice-output
     rm -f /tmp/artwork-hosts
     rm -f /tmp/artwork-hosts.listing
     rm -f /tmp/artwork-matches
@@ -1311,6 +1640,9 @@ main() {
         elif [ "$action" = "Download Screenshot as Artwork" ]; then
             show_progress "Fetching screenshot images for $selection"
             fetch_artwork "$selection" "snap"
+        elif [ "$action" = "Download Mix as Artwork" ]; then
+            show_progress "Fetching mix images for $selection"
+            fetch_artwork "$selection" "$(get_mix_style)"
         elif [ "$action" = "Copy Cart Images" ]; then
             show_progress "Copying cart images for $selection"
             copy_cart_images "$selection"

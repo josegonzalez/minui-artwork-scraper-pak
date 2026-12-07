@@ -1,0 +1,306 @@
+{
+	"header": {
+		"APIversion": "2.0",
+		"dateTime": "2026-12-07 23:42:07",
+		"commandRequested": "https://neoclone.screenscraper.fr/api2/jeuRecherche.php",
+		"success": "true",
+		"error": ""
+	},
+	"response": {
+		"serveurs": {
+			"cpu1": "0",
+			"cpu2": "0",
+			"cpu3": "0",
+			"cpu4": "0",
+			"threadsmin": "3847",
+			"nbscrapeurs": "429",
+			"apiacces": "32225925",
+			"closefornomember": "0",
+			"closeforleecher": "0",
+			"maxthreadfornonmember": "256",
+			"threadfornonmember": "34",
+			"maxthreadformember": "4096",
+			"threadformember": "169"
+		},
+		"jeux": [
+			{
+				"id": "3773",
+				"noms": [
+					{
+						"region": "ss",
+						"text": "Advance Wars 2 - Black Hole Rising"
+					},
+					{
+						"region": "us",
+						"text": "Advance Wars 2 : Black Hole Rising"
+					},
+					{
+						"region": "jp",
+						"text": "Game Boy Wars Advance 2"
+					},
+					{
+						"region": "eu",
+						"text": "Advance Wars 2 : Black Hole Rising"
+					}
+				],
+				"systeme": {
+					"id": "12",
+					"text": "Game Boy Advance"
+				},
+				"medias": [
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3773&media=sstitle(de)",
+						"region": "de",
+						"crc": "904e87b7",
+						"md5": "7553a7b2ef1539c7e7ab567d35125d48",
+						"sha1": "a4f3d11be51902b68fa13321ebde16d880fa6ecd",
+						"size": "37810",
+						"format": "png"
+					},
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3773&media=sstitle(fr)",
+						"region": "fr",
+						"crc": "604ddcfe",
+						"md5": "77557d3b548f90aa41cf715007ba5c08",
+						"sha1": "3d63cad58559a0b874d90afbef3428d6e21559eb",
+						"size": "33155",
+						"format": "png"
+					},
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3773&media=sstitle(wor)",
+						"region": "wor",
+						"crc": "c325126b",
+						"md5": "e5a705cbd89ef11bff3a39e812e559e0",
+						"sha1": "a738349838f35924593dd623babc0ae6392cfa68",
+						"size": "33328",
+						"format": "png"
+					},
+					{
+						"type": "ss",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3773&media=ss(wor)",
+						"region": "wor",
+						"crc": "a5fc5809",
+						"md5": "25e18a284ca243007e9782f071db863f",
+						"sha1": "82ef9b3df572f1c5f4b55774bb729415e7ba66a6",
+						"size": "4822",
+						"format": "png"
+					},
+					{
+						"type": "box-2D",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3773&media=box-2D(eu)",
+						"region": "eu",
+						"crc": "64d9ae3a",
+						"md5": "e96a31f8d28821c4c3cc878bf3b50d40",
+						"sha1": "44a3f836c056a7b71986710b630b8b7877b8b683",
+						"size": "1001174",
+						"format": "png"
+					},
+					{
+						"type": "box-2D",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3773&media=box-2D(us)",
+						"region": "us",
+						"crc": "37195cbc",
+						"md5": "1dc4b409ed6bd451a34645a17c2bd298",
+						"sha1": "7fe3d3e3b1b423e935722307a4d2c012b5699fae",
+						"size": "850615",
+						"format": "png"
+					}
+				]
+			},
+			{
+				"id": "3782",
+				"noms": [
+					{
+						"region": "ss",
+						"text": "Advance Wars"
+					},
+					{
+						"region": "us",
+						"text": "Advance Wars"
+					},
+					{
+						"region": "eu",
+						"text": "Advance Wars"
+					}
+				],
+				"systeme": {
+					"id": "12",
+					"text": "Game Boy Advance"
+				},
+				"medias": [
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=sstitle(cn)",
+						"region": "cn",
+						"crc": "6ec7f44e",
+						"md5": "215799809a908da7036ff56090879e1e",
+						"sha1": "b84d4bd2f81ec4ef9b41be6c431f3b302eed03d6",
+						"size": "26010",
+						"format": "png"
+					},
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=sstitle(de)",
+						"region": "de",
+						"crc": "52d4ad21",
+						"md5": "883d561cff2da043f27c25c282dfccaa",
+						"sha1": "a329a56681773a0439e5ef3f084a79073be1687e",
+						"size": "43574",
+						"format": "png"
+					},
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=sstitle(wor)",
+						"region": "wor",
+						"crc": "6854b267",
+						"md5": "b90dbf1d98f16a29e7dd4eea693a914a",
+						"sha1": "87e7d3931ae38d400e4ba035e4d899cf45bf42ea",
+						"size": "39030",
+						"format": "png"
+					},
+					{
+						"type": "ss",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=ss(wor)",
+						"region": "wor",
+						"crc": "7819226b",
+						"md5": "31d836c14f108fd7074a1d8f8371bd02",
+						"sha1": "335b33cb0a5c55352f889de7a4e402a5f3886457",
+						"size": "6652",
+						"format": "png"
+					},
+					{
+						"type": "box-2D",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=box-2D(eu)",
+						"region": "eu",
+						"crc": "47818664",
+						"md5": "8a89d08b28388dd7680a916e74cfb869",
+						"sha1": "319c466955792e3755dc59a6ba008f328e1a5f94",
+						"size": "1053192",
+						"format": "png"
+					},
+					{
+						"type": "box-2D",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=box-2D(us)",
+						"region": "us",
+						"crc": "f871b5d6",
+						"md5": "e03e65357f7043c1a5fd2da477a66d82",
+						"sha1": "621a3ea6a4a0002025642d6457a84a99794660cb",
+						"size": "914708",
+						"format": "png"
+					}
+				]
+			},
+			{
+				"id": "490031",
+				"noms": [
+					{
+						"region": "ss",
+						"text": "Advance Wars Andys Adventure"
+					}
+				],
+				"systeme": {
+					"id": "12",
+					"text": "Game Boy Advance"
+				},
+				"medias": [
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=490031&media=sstitle(wor)",
+						"region": "wor",
+						"crc": "b1937588",
+						"md5": "63795405e139e307441a5a0c11f9660a",
+						"sha1": "18068d274d882bb74b3a9c1023e5feca75943530",
+						"size": "36424",
+						"format": "png"
+					},
+					{
+						"type": "ss",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=490031&media=ss(wor)",
+						"region": "wor",
+						"crc": "ef39184a",
+						"md5": "7fa61d287cfa9d678f0d8dbee6752468",
+						"sha1": "8fd185bb0e50e22e24ed439ad41f3a71a77e9f45",
+						"size": "10973",
+						"format": "png"
+					},
+					{
+						"type": "box-2D",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=490031&media=box-2D(wor)",
+						"region": "wor",
+						"crc": "10423607",
+						"md5": "1b2acd727dd331cfec11a22d0e5e2bf1",
+						"sha1": "890da7690a7d8054a7c67e841b57ee823d24e7fb",
+						"size": "756613",
+						"format": "png"
+					}
+				]
+			},
+			{
+				"id": "490250",
+				"noms": [
+					{
+						"region": "ss",
+						"text": "Advance Wars Returns"
+					}
+				],
+				"systeme": {
+					"id": "12",
+					"text": "Game Boy Advance"
+				},
+				"medias": [
+					{
+						"type": "sstitle",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=490250&media=sstitle(wor)",
+						"region": "wor",
+						"crc": "dab12af3",
+						"md5": "c783dc64373fecee2c37b5a66980dc0e",
+						"sha1": "878cf8243533905a84bdee79bdfb2346094e3d1b",
+						"size": "33491",
+						"format": "png"
+					},
+					{
+						"type": "ss",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=490250&media=ss(wor)",
+						"region": "wor",
+						"crc": "2c64c594",
+						"md5": "339d4fe45fa6039000404099c3809b22",
+						"sha1": "54615be3750e1e2bf9cd088588f5c052b367f51f",
+						"size": "12036",
+						"format": "png"
+					},
+					{
+						"type": "box-2D",
+						"parent": "jeu",
+						"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=490250&media=box-2D(wor)",
+						"region": "wor",
+						"crc": "653246fa",
+						"md5": "2f04c9bb8a5fa6641b724c86895eb647",
+						"sha1": "6eb95d628615056d38a541dd2039884b437f0181",
+						"size": "625279",
+						"format": "png"
+					}
+				]
+			}
+		]
+	}
+}

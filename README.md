@@ -1,6 +1,6 @@
 # minui-artwork-scraper.pak
 
-A MinUI app that scrapes artwork from the [Libretro Thumbnails Server](https://thumbnails.libretro.com/), the [`libretro-thumbnails`](https://github.com/libretro-thumbnails) GitHub repositories, or a custom host for your MinUI or NextUI device.
+A MinUI app that scrapes artwork from the [Libretro Thumbnails Server](https://thumbnails.libretro.com/), the [`libretro-thumbnails`](https://github.com/libretro-thumbnails) GitHub repositories, a custom host, or [ScreenScraper](https://www.screenscraper.fr/) for your MinUI or NextUI device.
 
 ## Requirements
 
@@ -29,7 +29,7 @@ Use the correct platform for your device.
 
 Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of emulator folders with roms inside will be populated, with "Settings" and "Cache Management" options at the top. Selecting an emulator and choosing an option to download artwork will match rom names to images on the device, and the matches will be cached to disk for later usage. Once the cache is populated, all the matched images will be downloaded and moved into the correct folder for either MinUI or NextUI.
 
-- Images are downloaded from the enabled thumbnail hosts (see [Thumbnail hosts](#thumbnail-hosts)) and cached locally to an `Artwork` directory.
+- Images are downloaded from the enabled thumbnail hosts (see [Thumbnail hosts](#thumbnail-hosts)), or from ScreenScraper when it is the selected source (see [ScreenScraper](#screenscraper)), and cached locally to an `Artwork` directory.
 - Roms are matched again when they are added to or removed from an emulator folder, when the folder's `map.txt` changes, and when the thumbnail hosts are changed.
 - If there are no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt matches the roms again.
 - Press `B` (STOP) while artwork is being matched, downloaded or copied to stop and return to the list of emulator folders. Images that were already downloaded stay cached for the next run, but are not copied until then.
@@ -55,6 +55,15 @@ PICO-8 carts saved as `.p8.png` files are already images of the cart, so they ar
 - A text cart (`.p8`) uses the `.p8.png` cart of the same name beside it, if there is one, and is skipped otherwise.
 - Existing artwork is replaced each time, so changed carts update their images.
 - No thumbnail hosts are used, so this works without a network connection.
+
+### Sources
+
+Artwork comes from one source at a time, picked with `Settings > Source`:
+
+- **Libretro** (the default): the thumbnail hosts below.
+- **ScreenScraper**: the [ScreenScraper](https://www.screenscraper.fr/) API (see [ScreenScraper](#screenscraper)).
+
+Settings only lists the options of the selected source. Each source keeps its own matches and downloaded images, so switching back and forth does not match roms again or reuse the images of the other source.
 
 ### Thumbnail hosts
 
@@ -92,11 +101,35 @@ The titles of arcade roms with short names, such as `sf2.zip`, are downloaded fr
 
 GitHub allows 60 requests for image lists per hour. To raise that limit, set a GitHub token from `Settings > GitHub token`, or save it on the SD card as `.userdata/$PLATFORM/Artwork Scraper/github-token`. The token does not need any permissions. Saving an empty value clears it.
 
+### ScreenScraper
+
+ScreenScraper looks up each rom by its hashes and name, and has artwork for some games the libretro thumbnails do not.
+
+ScreenScraper needs developer credentials for every request. They are not included in the pak: request your own from [ScreenScraper](https://www.screenscraper.fr/), then enter them in `Settings > ScreenScraper account`. A ScreenScraper user account is optional, and can be entered there too. Without an account, ScreenScraper allows one request at a time and a limited number of requests per day, and may close the API to non-members when it is busy. An account raises those limits. If ScreenScraper rejects the account, artwork is scraped without it and a message is shown.
+
+The credentials are saved on the SD card in `.userdata/$PLATFORM/Artwork Scraper/` as `screenscraper-dev-id`, `screenscraper-dev-password`, `screenscraper-username` and `screenscraper-password`, and can also be created there by hand. Saving an empty value clears one. They are never written to the logs.
+
+With ScreenScraper as the source, `Settings` offers:
+
+- **ScreenScraper account**: The developer ID and password, and the optional username and password.
+- **Preferred region**: The region to pick images from when a rom's filename has no region tag such as `(USA)` or `(Europe)`. `auto` leaves the choice to the default order, `us`, `wor`, `eu`, `jp`, then any region. Changing it removes the ScreenScraper images that were already downloaded, so they are downloaded again for the new region.
+- **Mix style**: The ScreenScraper mix image (a screenshot, box and logo combined into one image) used by "Download Mix as Artwork": `mixrbv2` (the default) or `mixrbv1`.
+
+Roms are matched as follows:
+
+- Each rom file up to 64 MB is identified by its CRC32, MD5 and SHA1, along with its name and size. Larger files, such as disc images, and playlists such as `.m3u` and `.cue` are identified by their name and size, and game folders by their name, as reading them would take too long.
+- A rom ScreenScraper does not identify is searched for by its `map.txt` display name or its title, and matched the same way as the libretro thumbnails.
+- ScreenScraper is asked about each rom once. Games that were found are cached until the URL cache is cleared, so every art type, mix style and region uses them without asking again. Roms ScreenScraper does not know are asked about again after a week.
+- Roms are looked up as many at a time as the account allows, up to 4.
+- When the daily request limit is reached, the images that were matched so far are downloaded, and the remaining roms are matched on the next scrape.
+
+Emulator folders are matched to ScreenScraper systems through the same tags as the libretro thumbnails. Systems ScreenScraper does not have, such as Quake, show a message instead.
+
 ### Cache Management
 
 The "Cache Management" option appears at the top of the emulator list and allows you to manage the cached data:
 
-- **Clear URL cache only**: Removes the cached mappings between ROM names and artwork URLs, along with the cached image lists. This forces the scraper to match ROM names again.
+- **Clear URL cache only**: Removes the cached mappings between ROM names and artwork URLs, along with the cached image lists and ScreenScraper lookups. This forces the scraper to match ROM names again.
 - **Clear image cache only**: Removes all downloaded artwork images while preserving the URL mappings. This is useful if you want to re-download images without re-matching.
 - **Clear all cache**: Removes both URL mappings and downloaded images, giving you a fresh start.
 

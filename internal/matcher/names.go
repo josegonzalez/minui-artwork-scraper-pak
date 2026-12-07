@@ -162,6 +162,12 @@ func titleKey(title string) string {
 	return strings.Join(words, " ")
 }
 
+// TitleKey returns the key a name is compared by: its title without tags, with
+// arabic numbers, ignoring case and punctuation.
+func TitleKey(name string) string {
+	return titleKey(matchTitle(name))
+}
+
 // isAlternateTitle reports whether the shorter title is one of the alternate names
 // of the longer. Alternates of a single word are skipped, as "Sonic _ Knuckles" is
 // one game rather than "Sonic".

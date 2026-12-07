@@ -8,19 +8,34 @@
 # The arguments of every call are appended to "$FAKE_MATCHER_DIR/calls", and the hosts
 # of the last call are copied to "$FAKE_MATCHER_DIR/hosts".
 #
+# With -fetch, the url is appended to "$FAKE_MATCHER_DIR/fetches", and a fake png is
+# written to the output when the url is listed in "$FAKE_MATCHER_DIR/available-urls".
+# Other urls fail with the code in "$FAKE_MATCHER_DIR/fetch-exit-code" (default 1).
+#
 # B is pressed while matching, by creating "$FAKE_CANCEL_FILE", when
 # "$FAKE_MATCHER_DIR/cancel" exists.
 
 echo "$*" >>"$FAKE_MATCHER_DIR/calls"
 
 output=""
+fetch_url=""
 while [ $# -gt 0 ]; do
     case "$1" in
     -output) output="$2" ;;
+    -fetch) fetch_url="$2" ;;
     -hosts) cp "$2" "$FAKE_MATCHER_DIR/hosts" ;;
     esac
     shift 2
 done
+
+if [ -n "$fetch_url" ]; then
+    echo "$fetch_url" >>"$FAKE_MATCHER_DIR/fetches"
+    if [ -f "$FAKE_MATCHER_DIR/available-urls" ] && grep -Fxq "$fetch_url" "$FAKE_MATCHER_DIR/available-urls"; then
+        echo "png:$fetch_url" >"$output"
+        exit 0
+    fi
+    exit "$(cat "$FAKE_MATCHER_DIR/fetch-exit-code" 2>/dev/null || echo 1)"
+fi
 
 if [ -f "$FAKE_MATCHER_DIR/response" ]; then
     cp "$FAKE_MATCHER_DIR/response" "$output"

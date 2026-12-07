@@ -3,6 +3,9 @@
 #
 # Each call consumes the first line of "$FAKE_LIST_SELECTIONS": either an item
 # index to select, or "cancel" (also used when no selections are left).
+#
+# When "$FAKE_LIST_LOG" is set, each list shown is appended to it, after a line
+# holding its item key.
 file=""
 item_key=""
 write_location=""
@@ -23,6 +26,13 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+if [ -n "$FAKE_LIST_LOG" ]; then
+    {
+        echo "--- $item_key"
+        cat "$file"
+    } >>"$FAKE_LIST_LOG"
+fi
 
 selection="$(head -n 1 "$FAKE_LIST_SELECTIONS" 2>/dev/null)"
 sed -i.bak '1d' "$FAKE_LIST_SELECTIONS" 2>/dev/null
