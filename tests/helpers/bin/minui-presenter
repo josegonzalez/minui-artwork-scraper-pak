@@ -1,5 +1,12 @@
 #!/bin/sh
 # Fake minui-presenter for tests: records each message.
+#
+# The arguments of every call are appended to "$FAKE_PRESENTER_ARGS_LOG" when
+# set, and it exits with "$FAKE_PRESENTER_EXIT" when set.
+if [ -n "$FAKE_PRESENTER_ARGS_LOG" ]; then
+    echo "$*" >>"$FAKE_PRESENTER_ARGS_LOG"
+fi
+
 while [ $# -gt 0 ]; do
     case "$1" in
     --message)
@@ -9,3 +16,5 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+exit "${FAKE_PRESENTER_EXIT:-0}"

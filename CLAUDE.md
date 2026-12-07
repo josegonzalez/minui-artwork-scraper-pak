@@ -54,6 +54,7 @@ To test on a device, you need:
    - Handles artwork fetching and caching
    - Runs `artwork-matcher` to match ROMs to artwork
    - Image downloading from the enabled thumbnail hosts (custom, Libretro, GitHub), skipping a host for the rest of a run after 3 failed downloads with no success
+   - Progress screens use `show_progress`, which shows a `STOP` button on B. Pressing it kills the running `artwork-matcher` or `curl` (started through `run_cancellable`) and returns to the emulator list
    - Image processing and placement in `.res` (MinUI) or `.media` (NextUI) folders
    - PICO-8 folders (tagged `P8`, `PICO` or `PICO8`) get a "Copy Cart Images" action instead, which copies `.p8.png` carts unchanged as their own artwork without matching or downloading
 

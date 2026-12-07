@@ -7,6 +7,9 @@
 #
 # The arguments of every call are appended to "$FAKE_MATCHER_DIR/calls", and the hosts
 # of the last call are copied to "$FAKE_MATCHER_DIR/hosts".
+#
+# B is pressed while matching, by creating "$FAKE_CANCEL_FILE", when
+# "$FAKE_MATCHER_DIR/cancel" exists.
 
 echo "$*" >>"$FAKE_MATCHER_DIR/calls"
 
@@ -21,6 +24,9 @@ done
 
 if [ -f "$FAKE_MATCHER_DIR/response" ]; then
     cp "$FAKE_MATCHER_DIR/response" "$output"
+fi
+if [ -f "$FAKE_MATCHER_DIR/cancel" ]; then
+    touch "$FAKE_CANCEL_FILE"
 fi
 if [ -f "$FAKE_MATCHER_DIR/message" ]; then
     cat "$FAKE_MATCHER_DIR/message"

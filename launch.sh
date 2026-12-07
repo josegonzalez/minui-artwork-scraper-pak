@@ -31,6 +31,14 @@ CURL_CERTIFICATE_ERROR=60
 # the exit code of artwork-matcher when some matches may be missing
 MATCHER_INCOMPLETE=3
 
+# the exit code of minui-presenter when the cancel button is pressed
+PRESENTER_CANCELLED=2
+
+# created when B is pressed during a scrape, which then stops
+SCRAPE_CANCEL_FILE="/tmp/artwork-scrape-cancelled"
+# the pid of the command a scrape is waiting on, killed when B is pressed
+SCRAPE_PID_FILE="/tmp/artwork-scrape-pid"
+
 setup_environment() {
     set -x
     rm -f "$LOGS_PATH/$PAK_NAME.txt"
@@ -330,7 +338,7 @@ download_url() {
     url="$1"
     destination="$2"
 
-    curl -fsSL --cacert "$CA_BUNDLE" --connect-timeout 10 --max-time 60 -o "$destination.tmp" "$url"
+    run_cancellable curl -fsSL --cacert "$CA_BUNDLE" --connect-timeout 10 --max-time 60 -o "$destination.tmp" "$url"
     exit_code=$?
     if [ "$exit_code" -eq 0 ]; then
         mv -f "$destination.tmp" "$destination"
@@ -364,6 +372,11 @@ download_artwork() {
             if [ "$exit_code" -eq 0 ]; then
                 touch "$state_dir/$index.ok"
                 return 0
+            fi
+
+            # a download stopped with B is not a failure of the host
+            if scrape_cancelled; then
+                return 1
             fi
 
             # the built-in hosts have valid certificates, so a failed check
@@ -536,6 +549,13 @@ copy_cart_images() {
     copied_count=0
     rom_count="$(wc -l <"$rom_list" | tr -d ' ')"
     while IFS= read -r rom_name || [ -n "$rom_name" ]; do
+        if scrape_cancelled; then
+            rm -f "$rom_list"
+            sync
+            show_message "Stopped after copying $copied_count images" 4
+            return 1
+        fi
+
         source="$(cart_image "$ROM_FOLDER" "$rom_name")" || continue
 
         destination="$(artwork_destination "$ROM_FOLDER" "$rom_name")"
@@ -554,6 +574,14 @@ copy_cart_images() {
     fi
 
     show_message "Copied $copied_count images for $rom_count roms" 4
+}
+
+# stop_downloading ends a fetch stopped with B while downloading images, which
+# stay cached for the next run without being copied
+stop_downloading() {
+    rm -rf "$state_dir"
+    sync
+    show_message "Stopped after downloading $1/$2" 4
 }
 
 fetch_artwork() {
@@ -591,11 +619,17 @@ fetch_artwork() {
         new_matches="/tmp/artwork-matches"
         rm -f "$new_matches"
         listing_hosts >"$hosts_file.listing"
-        matcher_message="$(artwork-matcher -tag "$emu_name" -type "$ART_TYPE" \
+        matcher_message="$(run_cancellable artwork-matcher -tag "$emu_name" -type "$ART_TYPE" \
             -roms "$rom_file" -hosts "$hosts_file.listing" -output "$new_matches" \
             -cache "$SDCARD_PATH/Artwork/.cache/listings" -cacert "$CA_BUNDLE" \
             -token "$(settings_dir)/github-token")"
         exit_code=$?
+        if scrape_cancelled; then
+            rm -f "$new_matches"
+            show_message "Stopped while matching artwork" 4
+            return 1
+        fi
+
         if [ "$exit_code" -eq 0 ]; then
             mv -f "$new_matches" "$artwork_file"
         elif [ "$exit_code" -eq "$MATCHER_INCOMPLETE" ]; then
@@ -625,8 +659,13 @@ fetch_artwork() {
     failed_count=0
     match_count="$(grep -c '[^[:space:]]' "$artwork_file")"
     rom_count="$(wc -l <"$rom_file" | tr -d ' ')"
-    show_message "Ensuring artwork is cached" forever
+    show_progress "Ensuring artwork is cached"
     while IFS= read -r line || [ -n "$line" ]; do
+        if scrape_cancelled; then
+            stop_downloading "$processed_count" "$match_count"
+            return 1
+        fi
+
         rom_name="$(printf '%s\n' "$line" | cut -f1)"
         artwork_url="$(printf '%s\n' "$line" | cut -f2)"
         if [ -z "$line" ] || [ -z "$rom_name" ] || [ -z "$artwork_url" ]; then
@@ -641,12 +680,18 @@ fetch_artwork() {
 
         mkdir -p "$(dirname "$destination")"
         if ! download_artwork "$destination" "$artwork_url" "$hosts_file" "$state_dir"; then
+            # the image being downloaded when B was pressed was not downloaded
+            if scrape_cancelled; then
+                stop_downloading "$((processed_count - 1))" "$match_count"
+                return 1
+            fi
+
             echo "Failed to download $rom_name image" 1>&2
             failed_count=$((failed_count + 1))
         fi
 
         if [ $((processed_count % 10)) -eq 0 ]; then
-            show_message "Downloaded $processed_count/$match_count" forever
+            show_progress "Downloaded $processed_count/$match_count"
         fi
     done <"$artwork_file"
 
@@ -661,9 +706,16 @@ fetch_artwork() {
     detect_image_folder
     image_width="$(get_minui_image_width)"
 
-    show_message "Copying images to '$ROM_FOLDER' .$image_folder folder" forever
+    show_progress "Copying images to '$ROM_FOLDER' .$image_folder folder"
     copied_count=0
     while IFS= read -r line || [ -n "$line" ]; do
+        # images are copied whole, so that no half-written image is left behind
+        if scrape_cancelled; then
+            sync
+            show_message "Stopped after copying $copied_count images" 4
+            return 1
+        fi
+
         rom_name="$(printf '%s\n' "$line" | cut -f1)"
         filename="${rom_name##*/}"
         if [ -z "$rom_name" ] || [ -z "${filename%.*}" ]; then
@@ -723,6 +775,56 @@ show_message() {
     else
         minui-presenter --message "$message" --timeout "$seconds"
     fi
+}
+
+# show_progress shows a message in the background until the next one, with a
+# STOP button that stops the scrape in progress
+show_progress() {
+    message="$1"
+
+    killall minui-presenter >/dev/null 2>&1 || true
+    echo "$message" 1>&2
+    (
+        presenter_exit=0
+        minui-presenter --message "$message" --timeout 0 --cancel-show --cancel-text "STOP" || presenter_exit=$?
+        # a presenter replaced by the next message is killed rather than cancelled
+        if [ "$presenter_exit" -eq "$PRESENTER_CANCELLED" ]; then
+            cancel_scrape
+        fi
+    ) &
+}
+
+# cancel_scrape stops the scrape in progress, killing the command it waits on
+cancel_scrape() {
+    touch "$SCRAPE_CANCEL_FILE"
+    if [ -f "$SCRAPE_PID_FILE" ]; then
+        kill "$(cat "$SCRAPE_PID_FILE")" >/dev/null 2>&1 || true
+    fi
+}
+
+scrape_cancelled() {
+    [ -f "$SCRAPE_CANCEL_FILE" ]
+}
+
+# run_cancellable runs a command that cancel_scrape can kill, returning its exit
+# code, or 143 without running it when the scrape is already stopped
+run_cancellable() {
+    if scrape_cancelled; then
+        return 143
+    fi
+
+    "$@" &
+    pid=$!
+    echo "$pid" >"$SCRAPE_PID_FILE"
+    # B may have been pressed before the pid was written
+    if scrape_cancelled; then
+        kill "$pid" >/dev/null 2>&1 || true
+    fi
+
+    wait "$pid"
+    exit_code=$?
+    rm -f "$SCRAPE_PID_FILE"
+    return "$exit_code"
 }
 
 confirm_action() {
@@ -1116,6 +1218,8 @@ cleanup() {
     rm -f /tmp/artwork-matches
     rm -rf /tmp/artwork-host-state
     rm -f /tmp/cart-roms
+    rm -f "$SCRAPE_CANCEL_FILE"
+    rm -f "$SCRAPE_PID_FILE"
     killall minui-presenter >/dev/null 2>&1 || true
 }
 
@@ -1196,17 +1300,19 @@ main() {
             continue
         fi
 
+        # a scrape stopped with B only stops itself
+        rm -f "$SCRAPE_CANCEL_FILE"
         if [ "$action" = "Download Boxart as Artwork" ]; then
-            show_message "Fetching boxart images for $selection" forever
+            show_progress "Fetching boxart images for $selection"
             fetch_artwork "$selection" "boxart"
         elif [ "$action" = "Download Title as Artwork" ]; then
-            show_message "Fetching title images for $selection" forever
+            show_progress "Fetching title images for $selection"
             fetch_artwork "$selection" "title"
         elif [ "$action" = "Download Screenshot as Artwork" ]; then
-            show_message "Fetching screenshot images for $selection" forever
+            show_progress "Fetching screenshot images for $selection"
             fetch_artwork "$selection" "snap"
         elif [ "$action" = "Copy Cart Images" ]; then
-            show_message "Copying cart images for $selection" forever
+            show_progress "Copying cart images for $selection"
             copy_cart_images "$selection"
         elif [ "$action" = "Delete Artwork" ]; then
             delete_option=$(delete_menu "$selection")

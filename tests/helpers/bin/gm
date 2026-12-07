@@ -1,6 +1,9 @@
 #!/bin/sh
 # Fake GraphicsMagick for tests: `gm convert SOURCE ... DESTINATION` copies
 # SOURCE to DESTINATION, and logs its arguments to "$FAKE_GM_LOG" when set.
+#
+# B is pressed, by creating "$FAKE_CANCEL_FILE", once "$FAKE_GM_LOG" holds
+# "$FAKE_GM_CANCEL_AFTER" calls.
 if [ -n "$FAKE_GM_LOG" ]; then
     echo "$*" >>"$FAKE_GM_LOG"
 fi
@@ -9,3 +12,7 @@ shift
 source="$1"
 for destination; do :; done
 cp "$source" "$destination"
+
+if [ -n "$FAKE_GM_CANCEL_AFTER" ] && [ "$(wc -l <"$FAKE_GM_LOG")" -ge "$FAKE_GM_CANCEL_AFTER" ]; then
+    touch "$FAKE_CANCEL_FILE"
+fi
