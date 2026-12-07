@@ -704,6 +704,157 @@ media_image() {
     [ "$(cat "$(media_image "Advance Wars (U) [!]")")" = "png:$GITHUB_URL" ]
 }
 
+# tag_map prints the saved tag mappings
+tag_map() {
+    cat "$USERDATA_PATH/$PAK_NAME/tag-map.txt"
+}
+
+@test "set_tag_mapping adds, replaces and removes mappings" {
+    set_tag_mapping MYGB GB
+    set_tag_mapping OTHER GBA
+    [ "$(tag_map)" = "$(printf 'MYGB\tGB\nOTHER\tGBA')" ]
+
+    set_tag_mapping MYGB GBC
+    [ "$(tag_map)" = "$(printf 'OTHER\tGBA\nMYGB\tGBC')" ]
+
+    set_tag_mapping MYGB ""
+    [ "$(tag_map)" = "$(printf 'OTHER\tGBA')" ]
+
+    # a mapping to the tag itself is the same as none
+    set_tag_mapping OTHER OTHER
+    [ "$(tag_map)" = "" ]
+}
+
+@test "set_tag_mapping replaces a hand-edited mapping with spaces around its tag" {
+    mkdir -p "$USERDATA_PATH/$PAK_NAME"
+    printf ' MYGB \tGB\n' >"$USERDATA_PATH/$PAK_NAME/tag-map.txt"
+
+    set_tag_mapping MYGB GBC
+    [ "$(tag_map)" = "$(printf 'MYGB\tGBC')" ]
+}
+
+@test "action_menu shows the system roms are matched with" {
+    select_items cancel
+    run action_menu "$ROM_FOLDER"
+    grep -Fxq "System: GBA" /tmp/action.list
+
+    select_items cancel
+    run action_menu "Game Boy (MYGB)"
+    grep -Fxq "System: none" /tmp/action.list
+
+    set_tag_mapping MYGB GB
+    select_items cancel
+    run action_menu "Game Boy (MYGB)"
+    grep -Fxq "System: GB" /tmp/action.list
+    [ "$(tail -n 1 /tmp/action.list)" = "Delete Artwork" ]
+
+    select_items cancel
+    run action_menu "$PICO8_FOLDER"
+    run grep -q "System:" /tmp/action.list
+    [ "$status" -ne 0 ]
+}
+
+@test "pick_system saves the picked system of a folder" {
+    export FAKE_LIST_LOG="$BATS_TEST_TMPDIR/lists"
+    select_items 1
+    pick_system "Game Boy (MYGB)"
+    [ "$(tag_map)" = "$(printf 'MYGB\tGB')" ]
+    [ "$(last_message)" = "System for MYGB set to GB" ]
+    [ "$(cat "$FAKE_LIST_LOG")" = "$(printf '%s\n' "--- choices" "None" "GB - Nintendo - Game Boy" "GBA - Nintendo - Game Boy Advance" "GBC - Nintendo - Game Boy Color")" ]
+
+    select_items cancel
+    run pick_system "Game Boy (MYGB)"
+    [ "$status" -ne 0 ]
+    [ "$(tag_map)" = "$(printf 'MYGB\tGB')" ]
+
+    select_items 0
+    pick_system "Game Boy (MYGB)"
+    [ "$(tag_map)" = "" ]
+    [ "$(last_message)" = "System for MYGB cleared" ]
+}
+
+@test "pick_system keeps the selected folder of the main loop" {
+    selection="Game Boy (MYGB)"
+    select_items 2
+    pick_system "$selection"
+    [ "$selection" = "Game Boy (MYGB)" ]
+}
+
+@test "ensure_system asks for the system of an unknown tag" {
+    export FAKE_LIST_LOG="$BATS_TEST_TMPDIR/lists"
+    ensure_system "$ROM_FOLDER"
+    [ ! -f "$FAKE_LIST_LOG" ]
+
+    select_items cancel
+    run ensure_system "Game Boy (MYGB)"
+    [ "$status" -ne 0 ]
+
+    select_items 0
+    run ensure_system "Game Boy (MYGB)"
+    [ "$status" -ne 0 ]
+
+    select_items 1
+    run ensure_system "Game Boy (MYGB)"
+    [ "$status" -eq 0 ]
+    [ "$(tag_map)" = "$(printf 'MYGB\tGB')" ]
+}
+
+@test "fetch_artwork passes the tag mappings to artwork-matcher" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [[ "$(head -n 1 "$FAKE_MATCHER_DIR/calls")" == "-tag GBA "*" -tagmap $USERDATA_PATH/$PAK_NAME/tag-map.txt" ]]
+}
+
+@test "fetch_artwork matches again when the system of its tag changes" {
+    ROM_FOLDER="Game Boy (MYGB)"
+    set_tag_mapping MYGB GB
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$(matcher_calls)" -eq 1 ]
+
+    set_tag_mapping MYGB GBA
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(matcher_calls)" -eq 2 ]
+    [ "$(cat "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.tag")" = "GBA" ]
+}
+
+@test "fetch_artwork matches a mapped tag with the real artwork-matcher" {
+    mkdir -p "$BATS_TEST_TMPDIR/bin" "$SDCARD_PATH/Artwork/.cache/listings"
+    (cd "$BATS_TEST_DIRNAME/.." && go build -o "$BATS_TEST_TMPDIR/bin/artwork-matcher" ./cmd/artwork-matcher)
+    export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+    CA_BUNDLE=""
+
+    printf '%s\t%s\n' "Advance Wars (USA)" "$GITHUB_URL" \
+        >"$SDCARD_PATH/Artwork/.cache/listings/raw.githubusercontent.com_libretro-thumbnails.Nintendo - Game Boy Advance.Named_Boxarts.txt"
+    ROM_FOLDER="Game Boy Advance (MYGBA)"
+    add_rom "Advance Wars (USA).gba"
+    make_available "$GITHUB_URL"
+
+    run resolve_tag "$ROM_FOLDER"
+    [ "$status" -ne 0 ]
+    [ "$output" = "MYGBA" ]
+
+    set_tag_mapping MYGBA GBA
+    run resolve_tag "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$output" = "GBA" ]
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+    [ "$(cat "$(media_image "Advance Wars (USA)")")" = "png:$GITHUB_URL" ]
+}
+
 @test "fetch_artwork resizes images for minui" {
     export PLATFORM="tg5040"
     add_rom "Advance Wars (USA).gba"
@@ -889,7 +1040,7 @@ media_image() {
     echo 0 >"$FAKE_LIST_SELECTIONS"
     run action_menu "$ROM_FOLDER"
     [ "$output" = "Download Boxart as Artwork" ]
-    [ "$(wc -l </tmp/action.list | tr -d ' ')" -eq 4 ]
+    [ "$(wc -l </tmp/action.list | tr -d ' ')" -eq 5 ]
 }
 
 @test "cart_image finds the image of png and text carts" {
@@ -1318,6 +1469,7 @@ media_image() {
     [[ "$call" == *"-credentials $USERDATA_PATH/$PAK_NAME "* ]]
     [[ "$call" == *"-region eu "* ]]
     [[ "$call" == *"-cache $SDCARD_PATH/Artwork/.cache/screenscraper "* ]]
+    [[ "$call" == *"-tagmap $USERDATA_PATH/$PAK_NAME/tag-map.txt" ]]
     [ -f "$(screenscraper_matches boxart)" ]
     [ ! -f "$(saved_matches boxart)" ]
 

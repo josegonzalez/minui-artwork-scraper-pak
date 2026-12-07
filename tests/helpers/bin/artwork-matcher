@@ -14,19 +14,64 @@
 #
 # B is pressed while matching, by creating "$FAKE_CANCEL_FILE", when
 # "$FAKE_MATCHER_DIR/cancel" exists.
+#
+# With -tags, the known tags in "$FAKE_MATCHER_DIR/tags" are printed, by default
+# GB, GBA and GBC. With -resolve, the tag is looked up in the -tagmap file, then
+# printed, failing when it is not a known tag. These calls are appended to
+# "$FAKE_MATCHER_DIR/resolves" instead of "$FAKE_MATCHER_DIR/calls".
 
-echo "$*" >>"$FAKE_MATCHER_DIR/calls"
+known_tags() {
+    if [ -f "$FAKE_MATCHER_DIR/tags" ]; then
+        cat "$FAKE_MATCHER_DIR/tags"
+    else
+        printf 'GB\tNintendo - Game Boy\nGBA\tNintendo - Game Boy Advance\nGBC\tNintendo - Game Boy Color\n'
+    fi
+}
+
+case " $* " in
+*" -tags "* | *" -resolve "*)
+    echo "$*" >>"$FAKE_MATCHER_DIR/resolves"
+    ;;
+*)
+    echo "$*" >>"$FAKE_MATCHER_DIR/calls"
+    ;;
+esac
 
 output=""
 fetch_url=""
+tag=""
+tag_map=""
+mode=""
 while [ $# -gt 0 ]; do
     case "$1" in
+    -tags | -resolve)
+        mode="$1"
+        shift
+        continue
+        ;;
     -output) output="$2" ;;
     -fetch) fetch_url="$2" ;;
     -hosts) cp "$2" "$FAKE_MATCHER_DIR/hosts" ;;
+    -tag) tag="$2" ;;
+    -tagmap) tag_map="$2" ;;
     esac
     shift 2
 done
+
+if [ "$mode" = "-tags" ]; then
+    known_tags
+    exit 0
+fi
+
+if [ "$mode" = "-resolve" ]; then
+    if [ -f "$tag_map" ]; then
+        mapped="$(awk -F '\t' -v tag="$tag" '$1 == tag { target = $2 } END { print target }' "$tag_map")"
+        tag="${mapped:-$tag}"
+    fi
+    echo "$tag"
+    known_tags | cut -f1 | grep -Fxq "$tag"
+    exit
+fi
 
 if [ -n "$fetch_url" ]; then
     echo "$fetch_url" >>"$FAKE_MATCHER_DIR/fetches"

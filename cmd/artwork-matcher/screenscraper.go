@@ -29,12 +29,15 @@ func newScreenScraperClient(roots *x509.CertPool, credentialsDir, softName strin
 
 // scrape describes the roms to match on ScreenScraper.
 type scrape struct {
-	tag     string
-	artType string
-	region  string
-	romDir  string
-	lines   []string
-	output  string
+	// tag is the known tag the folder tag is matched with.
+	tag string
+	// folderTag is the tag of the rom folder, shown in messages.
+	folderTag string
+	artType   string
+	region    string
+	romDir    string
+	lines     []string
+	output    string
 }
 
 // matchScreenScraper looks up roms on ScreenScraper and writes the urls of their
@@ -62,7 +65,7 @@ func matchScreenScraper(client *screenscraper.Client, s scrape, stdout io.Writer
 		})
 	}
 	if len(roms) == 0 && len(paths) > 0 {
-		fmt.Fprintf(stdout, "ScreenScraper has no system for %s\n", s.tag)
+		fmt.Fprintf(stdout, "ScreenScraper has no system for %s\n", s.folderTag)
 		return exitFailure
 	}
 

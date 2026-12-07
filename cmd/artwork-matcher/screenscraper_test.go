@@ -38,6 +38,7 @@ func screenScraperFixture(t *testing.T, name string) []byte {
 // screenScraperRun describes a run of the command against a fake ScreenScraper.
 type screenScraperRun struct {
 	tag         string
+	tagMap      string
 	artType     string
 	roms        map[string]string
 	credentials map[string]string
@@ -76,6 +77,9 @@ func runScreenScraper(t *testing.T, test screenScraperRun) (int, string, string,
 	if err := os.MkdirAll(path("settings"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(path("settings/tag-map.txt"), []byte(test.tagMap), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for name, content := range test.credentials {
 		if err := os.WriteFile(path("settings/"+name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -90,6 +94,7 @@ func runScreenScraper(t *testing.T, test screenScraperRun) (int, string, string,
 	code := run([]string{
 		"-source", "screenscraper", "-tag", test.tag, "-type", artType, "-roms", path("roms.txt"),
 		"-romdir", path("roms"), "-credentials", path("settings"), "-cache", path("cache"), "-output", path("output"),
+		"-tagmap", path("settings/tag-map.txt"),
 	}, &stdout, &stderr)
 
 	output, err := os.ReadFile(path("output"))
@@ -169,6 +174,34 @@ func TestRunScreenScraperWithoutSystem(t *testing.T) {
 		handler:     http.NotFound,
 	})
 	if code != exitFailure || message != "ScreenScraper has no system for QUAKE\n" {
+		t.Errorf("got %d, %q", code, message)
+	}
+}
+
+func TestRunScreenScraperWithMappedTag(t *testing.T) {
+	game := screenScraperFixture(t, "jeuInfos.json")
+	code, message, output, _ := runScreenScraper(t, screenScraperRun{
+		tag:         "MYGBA",
+		tagMap:      "MYGBA\tGBA\n",
+		roms:        map[string]string{"Advance Wars (USA).gba": "rom"},
+		credentials: devCredentials,
+		handler:     func(w http.ResponseWriter, _ *http.Request) { w.Write(game) },
+	})
+	want := "Advance Wars (USA).gba\thttps://neoclone.screenscraper.fr/api2/mediaJeu.php?jeuid=3782&media=box-2D%28us%29&systemeid=12\n"
+	if code != exitSuccess || message != "" || output != want {
+		t.Errorf("got %d, %q, %q", code, message, output)
+	}
+}
+
+func TestRunScreenScraperWithoutSystemForMappedTag(t *testing.T) {
+	code, message, _, _ := runScreenScraper(t, screenScraperRun{
+		tag:         "MYQUAKE",
+		tagMap:      "MYQUAKE\tQUAKE\n",
+		roms:        map[string]string{"pak0.pak": "rom"},
+		credentials: devCredentials,
+		handler:     http.NotFound,
+	})
+	if code != exitFailure || message != "ScreenScraper has no system for MYQUAKE\n" {
 		t.Errorf("got %d, %q", code, message)
 	}
 }
