@@ -32,6 +32,7 @@ Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of em
 - Images are downloaded from the enabled thumbnail hosts (see [Thumbnail hosts](#thumbnail-hosts)) and cached locally to an `Artwork` directory.
 - Roms are matched again when they are added to or removed from an emulator folder, when the folder's `map.txt` changes, and when the thumbnail hosts are changed.
 - If there are no matches for an emulator folder, a "No artwork matches found" message is shown and nothing is cached, so the next attempt matches the roms again.
+- Press `B` (STOP) while artwork is being matched, downloaded or copied to stop and return to the list of emulator folders. Images that were already downloaded stay cached for the next run, but are not copied until then.
 - By default, `snap` (image screenshots) are the art type downloaded, but `title` and `boxart` can also be used.
 - Images are copied from the `Artwork` directory cache to the `.media` (NextUI) or `.res` (MinUI) folder.
 - Roms in subfolders of an emulator folder, such as `Hacks` or `0-Z/A`, are scraped at every depth. Their images are copied to the `.media` or `.res` folder inside their own subfolder, and each subfolder's `map.txt` applies to the roms beside it. Subfolders do not get artwork of their own.

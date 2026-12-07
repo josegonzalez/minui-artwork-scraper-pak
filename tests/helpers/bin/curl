@@ -9,6 +9,9 @@
 #
 # Every requested url is appended to "$FAKE_CURL_DIR/requests", and the arguments
 # of every call to "$FAKE_CURL_DIR/arguments".
+#
+# B is pressed, by creating "$FAKE_CANCEL_FILE", once the number of requests
+# in "$FAKE_CURL_DIR/cancel-after" have been made.
 
 echo "$*" >>"$FAKE_CURL_DIR/arguments"
 
@@ -28,6 +31,10 @@ while [ $# -gt 0 ]; do
 done
 
 echo "$url" >>"$FAKE_CURL_DIR/requests"
+
+if [ -f "$FAKE_CURL_DIR/cancel-after" ] && [ "$(wc -l <"$FAKE_CURL_DIR/requests")" -ge "$(cat "$FAKE_CURL_DIR/cancel-after")" ]; then
+    touch "$FAKE_CANCEL_FILE"
+fi
 
 if [ -f "$FAKE_CURL_DIR/certificate-fail" ]; then
     echo "curl: (60) SSL certificate problem: certificate is not yet valid" >&2

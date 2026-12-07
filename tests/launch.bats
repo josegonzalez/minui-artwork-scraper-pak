@@ -26,9 +26,13 @@ setup() {
     # shellcheck source=../launch.sh
     . "$BATS_TEST_DIRNAME/../launch.sh"
     PAK_NAME="Artwork Scraper"
+    export FAKE_CANCEL_FILE="$SCRAPE_CANCEL_FILE"
+    unset FAKE_PRESENTER_EXIT FAKE_PRESENTER_ARGS_LOG FAKE_GM_CANCEL_AFTER
+    rm -f "$SCRAPE_CANCEL_FILE" "$SCRAPE_PID_FILE"
 }
 
 teardown() {
+    rm -f "$SCRAPE_CANCEL_FILE" "$SCRAPE_PID_FILE"
     rm -f /tmp/artwork-hosts /tmp/artwork-hosts.listing /tmp/artwork-matches /tmp/settings.list /tmp/settings-output /tmp/keyboard-output
     rm -f /tmp/action.list /tmp/action-output /tmp/cart-roms
     rm -f /tmp/image-width.list /tmp/image-width-output
@@ -954,4 +958,136 @@ media_image() {
     [ "$(cat "$SDCARD_PATH/Roms/$PICO8_FOLDER/Demos/.media/demo.p8.png")" = "cart:Demos/demo.p8.png" ]
     [ "$(cat "$SDCARD_PATH/Roms/$PICO8_FOLDER/Demos/Jams/.media/jam.png")" = "cart:Demos/Jams/jam.p8.png" ]
     [ -f "$SDCARD_PATH/Roms/$PICO8_FOLDER/Demos/Jams/.media/jam.p8.png" ]
+}
+
+@test "show_progress shows a STOP button and stops the scrape when B is pressed" {
+    export FAKE_PRESENTER_ARGS_LOG="$BATS_TEST_TMPDIR/presenter-args.log"
+    export FAKE_PRESENTER_EXIT="$PRESENTER_CANCELLED"
+
+    show_progress "Downloaded 10/20"
+    wait
+    [ "$(last_message)" = "Downloaded 10/20" ]
+    [[ "$(cat "$FAKE_PRESENTER_ARGS_LOG")" == *"--timeout 0 --cancel-show --cancel-text STOP"* ]]
+    scrape_cancelled
+}
+
+@test "show_progress does not stop the scrape when its message is replaced" {
+    export FAKE_PRESENTER_EXIT=143
+
+    show_progress "Downloaded 10/20"
+    wait
+    ! scrape_cancelled
+}
+
+@test "run_cancellable returns the exit code of its command" {
+    run run_cancellable sh -c 'exit 7'
+    [ "$status" -eq 7 ]
+    [ ! -f "$SCRAPE_PID_FILE" ]
+}
+
+@test "cancel_scrape kills the command run_cancellable waits on" {
+    (
+        until [ -f "$SCRAPE_PID_FILE" ]; do sleep 0.1; done
+        cancel_scrape
+    ) &
+    SECONDS=0
+    run run_cancellable sleep 30
+    wait
+    [ "$status" -eq 143 ]
+    [ "$SECONDS" -lt 10 ]
+    scrape_cancelled
+}
+
+@test "run_cancellable does not run its command once the scrape is stopped" {
+    touch "$SCRAPE_CANCEL_FILE"
+    run run_cancellable touch "$BATS_TEST_TMPDIR/ran"
+    [ "$status" -eq 143 ]
+    [ ! -f "$BATS_TEST_TMPDIR/ran" ]
+}
+
+@test "download_artwork does not try the next host after a stopped download" {
+    echo 1 >"$FAKE_CURL_DIR/cancel-after"
+    enabled_hosts >/tmp/artwork-hosts
+    mkdir -p /tmp/artwork-host-state
+
+    run download_artwork "$BATS_TEST_TMPDIR/image.png" "$LIBRETRO_URL" /tmp/artwork-hosts /tmp/artwork-host-state
+    [ "$status" -ne 0 ]
+    [ "$(image_requests)" = "$LIBRETRO_URL" ]
+    [ ! -f /tmp/artwork-host-state/1.failures ]
+}
+
+@test "fetch_artwork stops while matching without saving matches" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+    touch "$FAKE_MATCHER_DIR/cancel"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 1 ]
+    [ "$(last_message)" = "Stopped while matching artwork" ]
+    [ ! -f "$SDCARD_PATH/Artwork/.cache/matches/$ROM_FOLDER.boxart.out.txt" ]
+    [ ! -f /tmp/artwork-matches ]
+    [ ! -f "$FAKE_CURL_DIR/requests" ]
+}
+
+@test "fetch_artwork stops while downloading without copying images" {
+    for game in A B; do
+        add_rom "$game.gba"
+        url="$GITHUB_HOST/Nintendo_-_Game_Boy_Advance/HEAD/Named_Boxarts/$game.png"
+        add_match "$game.gba" "$url"
+        make_available "$url"
+    done
+    toggle_host libretro
+    echo 1 >"$FAKE_CURL_DIR/cancel-after"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 1 ]
+    [ "$(last_message)" = "Stopped after downloading 1/2" ]
+    [ "$(image_requests | wc -l | tr -d ' ')" -eq 1 ]
+    [ -f "$(artwork_cache A.gba)" ]
+    [ ! -d "$SDCARD_PATH/Roms/$ROM_FOLDER/.media" ]
+    [ ! -d /tmp/artwork-host-state ]
+}
+
+@test "fetch_artwork does not count a stopped download as downloaded or failed" {
+    for game in A B; do
+        add_rom "$game.gba"
+        add_match "$game.gba" "$GITHUB_HOST/Nintendo_-_Game_Boy_Advance/HEAD/Named_Boxarts/$game.png"
+    done
+    toggle_host libretro
+    echo 1 >"$FAKE_CURL_DIR/cancel-after"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 1 ]
+    [ "$(last_message)" = "Stopped after downloading 0/2" ]
+    [ "$(image_requests | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "fetch_artwork stops while copying images" {
+    export PLATFORM="tg5040"
+    export FAKE_GM_CANCEL_AFTER=1
+    for game in A B; do
+        add_rom "$game.gba"
+        url="$GITHUB_HOST/Nintendo_-_Game_Boy_Advance/HEAD/Named_Boxarts/$game.png"
+        add_match "$game.gba" "$url"
+        make_available "$url"
+    done
+    toggle_host libretro
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 1 ]
+    [ "$(last_message)" = "Stopped after copying 1 images" ]
+    [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/.res/A.gba.png" ]
+    [ ! -f "$SDCARD_PATH/Roms/$ROM_FOLDER/.res/B.gba.png" ]
+}
+
+@test "copy_cart_images stops when the scrape is stopped" {
+    add_cart "game.p8.png"
+    touch "$SCRAPE_CANCEL_FILE"
+
+    run copy_cart_images "$PICO8_FOLDER"
+    [ "$status" -eq 1 ]
+    [ "$(last_message)" = "Stopped after copying 0 images" ]
+    [ ! -f "$(cart_media_image game.p8)" ]
+    [ ! -f /tmp/cart-roms ]
 }
