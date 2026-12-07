@@ -38,7 +38,7 @@ Browse to `Tools > Artwork Scraper` and press `A` to enter the Pak. A list of em
 - A folder holding a `.cue` or `.m3u` with the same name, such as `Final Fantasy VII (USA)/Final Fantasy VII (USA).m3u`, is treated as a single game, and its image is copied beside the folder.
 - Rom names do not need to be the same as image names, but matches will occasionally be incorrect. In such cases, you may delete the image manually in the correct `.media` (NextUI) or `.res` (MinUI) folder.
 - NextUI will scale images appropriately for the screen in software.
-- MinUI does not perform image scaling, and image scaling is performed during the copy step using `graphicsmagick`.
+- MinUI does not perform image scaling, and image scaling is performed during the copy step using `graphicsmagick`. Images are resized to 300px wide by default, which can be changed to a width between 200px and 640px from `Settings > MinUI image width`. Images that were already copied are resized to the new width the next time artwork is downloaded for their emulator, using the cached images without downloading them again. The width is not used on NextUI or for PICO-8 carts.
 
 The "Delete Artwork" option removes artwork from the emulator folder and its subfolders, either all at once or one image at a time. Images in subfolders are listed with their subfolder, such as `Hacks/Advance Wars (USA).png`. NextUI folder backgrounds (`bg.png` and `bglist.png`) are kept.
 
@@ -67,7 +67,7 @@ A custom host must use the same layout as the Libretro Thumbnails Server: `<host
 
 Certificates are checked for every `https://` host, including a custom host. A custom host with a self-signed certificate must be set as `http://` instead. If a "Secure connection failed" message is shown, check that the date and time on the device are correct.
 
-The hosts can be changed from `Settings > Thumbnail Hosts`:
+The hosts can be changed from `Settings`:
 
 - **Custom host**: Opens an on-screen keyboard to set the custom host. It must start with `http://` or `https://`. Saving an empty value clears it.
 - **Libretro host**: Enables or disables the Libretro Thumbnails Server.

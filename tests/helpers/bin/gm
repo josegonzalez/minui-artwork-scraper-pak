@@ -1,6 +1,10 @@
 #!/bin/sh
 # Fake GraphicsMagick for tests: `gm convert SOURCE ... DESTINATION` copies
-# SOURCE to DESTINATION.
+# SOURCE to DESTINATION, and logs its arguments to "$FAKE_GM_LOG" when set.
+if [ -n "$FAKE_GM_LOG" ]; then
+    echo "$*" >>"$FAKE_GM_LOG"
+fi
+
 shift
 source="$1"
 for destination; do :; done

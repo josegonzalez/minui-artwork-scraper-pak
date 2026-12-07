@@ -15,11 +15,12 @@ setup() {
     export FAKE_CURL_DIR="$BATS_TEST_TMPDIR/curl"
     export FAKE_PRESENTER_LOG="$BATS_TEST_TMPDIR/presenter.log"
     export FAKE_LIST_SELECTIONS="$BATS_TEST_TMPDIR/list-selections"
+    export FAKE_GM_LOG="$BATS_TEST_TMPDIR/gm.log"
     export PATH="$BATS_TEST_DIRNAME/helpers/bin:$PATH"
     unset IS_NEXT SHARED_USERDATA_PATH FAKE_KEYBOARD_VALUE FAKE_KEYBOARD_EXIT
 
     mkdir -p "$SDCARD_PATH/Roms/$ROM_FOLDER" "$USERDATA_PATH" "$LOGS_PATH" "$FAKE_CURL_DIR" "$FAKE_MATCHER_DIR"
-    touch "$FAKE_PRESENTER_LOG"
+    touch "$FAKE_PRESENTER_LOG" "$FAKE_GM_LOG"
 
     ARTWORK_SCRAPER_SOURCE_ONLY=true
     # shellcheck source=../launch.sh
@@ -30,6 +31,7 @@ setup() {
 teardown() {
     rm -f /tmp/artwork-hosts /tmp/artwork-hosts.listing /tmp/artwork-matches /tmp/settings.list /tmp/settings-output /tmp/keyboard-output
     rm -f /tmp/action.list /tmp/action-output /tmp/cart-roms
+    rm -f /tmp/image-width.list /tmp/image-width-output
     rm -f /tmp/images.list /tmp/images-output /tmp/confirm.list /tmp/confirm-output
     rm -rf /tmp/artwork-host-state
 }
@@ -245,6 +247,53 @@ media_image() {
     [ "$status" -eq 0 ]
     [ -f "$USERDATA_PATH/$PAK_NAME/libretro-host-disabled" ]
     [ -f "$USERDATA_PATH/$PAK_NAME/github-host-disabled" ]
+}
+
+@test "get_minui_image_width defaults to 300 and ignores invalid widths" {
+    width_file="$USERDATA_PATH/$PAK_NAME/minui-image-width"
+    [ "$(get_minui_image_width)" = "300" ]
+
+    mkdir -p "$USERDATA_PATH/$PAK_NAME"
+    printf '400\r\n' >"$width_file"
+    [ "$(get_minui_image_width)" = "400" ]
+
+    echo "abc" >"$width_file"
+    [ "$(get_minui_image_width)" = "300" ]
+
+    echo "720" >"$width_file"
+    [ "$(get_minui_image_width)" = "300" ]
+}
+
+@test "set_minui_image_width saves listed widths only" {
+    width_file="$USERDATA_PATH/$PAK_NAME/minui-image-width"
+
+    set_minui_image_width 500
+    [ "$(cat "$width_file")" = "500" ]
+
+    run set_minui_image_width 720
+    [ "$status" -ne 0 ]
+    [ "$(get_minui_image_width)" = "500" ]
+
+    set_minui_image_width 300
+    [ ! -f "$width_file" ]
+    [ "$(get_minui_image_width)" = "300" ]
+}
+
+@test "settings_menu sets the minui image width" {
+    select_items 4 4 cancel
+    run settings_menu
+    [ "$status" -eq 0 ]
+    [ "$(get_minui_image_width)" = "400" ]
+    [ "$(last_message)" = "MinUI image width set to 400" ]
+}
+
+@test "edit_minui_image_width keeps the width when cancelled" {
+    set_minui_image_width 450
+    select_items cancel
+    run edit_minui_image_width
+    [ "$status" -ne 0 ]
+    [ "$(get_minui_image_width)" = "450" ]
+    [ ! -f /tmp/image-width.list ]
 }
 
 @test "changing the hosts forgets saved matches" {
@@ -635,6 +684,38 @@ media_image() {
     [ "$status" -eq 0 ]
     [ -f "$SDCARD_PATH/Roms/$ROM_FOLDER/.res/Advance Wars (USA).gba.png" ]
     [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+    [[ "$(tail -n 1 "$FAKE_GM_LOG")" == *" -resize 300 "* ]]
+}
+
+@test "fetch_artwork resizes cached images to a new minui image width" {
+    export PLATFORM="tg5040"
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    requests="$(image_requests)"
+
+    set_minui_image_width 400
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(image_requests)" = "$requests" ]
+    [ "$(wc -l <"$FAKE_GM_LOG" | tr -d ' ')" -eq 2 ]
+    [[ "$(tail -n 1 "$FAKE_GM_LOG")" == *" -resize 400 "* ]]
+    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+}
+
+@test "fetch_artwork does not resize images for nextui" {
+    set_minui_image_width 400
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(cat "$(media_image "Advance Wars (USA)")")" = "png:$GITHUB_URL" ]
+    [ ! -s "$FAKE_GM_LOG" ]
 }
 
 @test "fetch_artwork copies images into subfolders for nextui" {

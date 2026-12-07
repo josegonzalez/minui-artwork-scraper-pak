@@ -8,7 +8,9 @@ if uname -m | grep -q '64'; then
     architecture=arm64
 fi
 
-MINUI_IMAGE_WIDTH=300
+# MinUI does not scale artwork, so images are resized to one of these widths
+DEFAULT_MINUI_IMAGE_WIDTH=300
+MINUI_IMAGE_WIDTHS="200 250 300 350 400 450 500 560 640"
 
 # the certificates https connections are checked against
 CA_BUNDLE="$PAK_DIR/certs/cacert.pem"
@@ -186,6 +188,47 @@ set_custom_host() {
 
     mkdir -p "$(settings_dir)"
     printf '%s\n' "$value" >"$custom_host_file"
+}
+
+# is_minui_image_width succeeds when a width is one of the MinUI image widths
+is_minui_image_width() {
+    for allowed_width in $MINUI_IMAGE_WIDTHS; do
+        if [ "$1" = "$allowed_width" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# get_minui_image_width prints the width MinUI images are resized to
+get_minui_image_width() {
+    width_file="$(settings_dir)/minui-image-width"
+    width=""
+    if [ -f "$width_file" ]; then
+        width="$(head -n 1 "$width_file" | tr -d '[:space:]')"
+    fi
+
+    if is_minui_image_width "$width"; then
+        echo "$width"
+    else
+        echo "$DEFAULT_MINUI_IMAGE_WIDTH"
+    fi
+}
+
+# set_minui_image_width saves the width MinUI images are resized to
+set_minui_image_width() {
+    width_file="$(settings_dir)/minui-image-width"
+    if ! is_minui_image_width "$1"; then
+        return 1
+    fi
+
+    if [ "$1" = "$DEFAULT_MINUI_IMAGE_WIDTH" ]; then
+        rm -f "$width_file"
+        return 0
+    fi
+
+    mkdir -p "$(settings_dir)"
+    echo "$1" >"$width_file"
 }
 
 is_host_enabled() {
@@ -616,6 +659,7 @@ fetch_artwork() {
     sync
 
     detect_image_folder
+    image_width="$(get_minui_image_width)"
 
     show_message "Copying images to '$ROM_FOLDER' .$image_folder folder" forever
     copied_count=0
@@ -638,7 +682,7 @@ fetch_artwork() {
                 copied_count=$((copied_count + 1))
             fi
         else
-            if gm convert "$source" -resize "$MINUI_IMAGE_WIDTH" "$destination"; then
+            if gm convert "$source" -resize "$image_width" "$destination"; then
                 copied_count=$((copied_count + 1))
             fi
         fi
@@ -983,6 +1027,31 @@ edit_github_token() {
     return 0
 }
 
+edit_minui_image_width() {
+    rm -f /tmp/image-width.list /tmp/image-width-output
+    for width in $MINUI_IMAGE_WIDTHS; do
+        echo "$width" >>/tmp/image-width.list
+    done
+
+    killall minui-presenter >/dev/null 2>&1 || true
+    if ! minui-list --disable-auto-sleep --item-key "widths" --file "/tmp/image-width.list" --format text --cancel-text "BACK" --title "MinUI image width" --write-location /tmp/image-width-output --write-value state; then
+        rm -f /tmp/image-width.list /tmp/image-width-output
+        return 1
+    fi
+
+    output="$(cat /tmp/image-width-output)"
+    selected_index="$(echo "$output" | jq -r '.selected')"
+    selection="$(echo "$output" | jq -r ".widths[$selected_index].name")"
+    rm -f /tmp/image-width.list /tmp/image-width-output
+
+    if ! set_minui_image_width "$selection"; then
+        return 1
+    fi
+
+    show_message "MinUI image width set to $selection" 2
+    return 0
+}
+
 settings_menu() {
     while true; do
         custom_host="$(get_custom_host)"
@@ -991,10 +1060,11 @@ settings_menu() {
             echo "Libretro host: $(host_status libretro)"
             echo "GitHub host: $(host_status github)"
             echo "GitHub token: $(github_token_status)"
+            echo "MinUI image width: $(get_minui_image_width)"
         } >/tmp/settings.list
 
         killall minui-presenter >/dev/null 2>&1 || true
-        if ! minui-list --disable-auto-sleep --item-key "settings" --file "/tmp/settings.list" --format text --cancel-text "BACK" --title "Thumbnail Hosts" --write-location /tmp/settings-output --write-value state; then
+        if ! minui-list --disable-auto-sleep --item-key "settings" --file "/tmp/settings.list" --format text --cancel-text "BACK" --title "Settings" --write-location /tmp/settings-output --write-value state; then
             rm -f /tmp/settings.list /tmp/settings-output
             return 0
         fi
@@ -1016,6 +1086,9 @@ settings_menu() {
         "GitHub token:"*)
             edit_github_token
             ;;
+        "MinUI image width:"*)
+            edit_minui_image_width
+            ;;
         esac
     done
 }
@@ -1036,6 +1109,8 @@ cleanup() {
     rm -f /tmp/settings.list
     rm -f /tmp/settings-output
     rm -f /tmp/keyboard-output
+    rm -f /tmp/image-width.list
+    rm -f /tmp/image-width-output
     rm -f /tmp/artwork-hosts
     rm -f /tmp/artwork-hosts.listing
     rm -f /tmp/artwork-matches
