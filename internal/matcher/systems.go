@@ -122,9 +122,9 @@ func Systems(tag string) []string {
 	return systemsByTag[tag]
 }
 
-// extensionSystem returns the system of a rom's file extension when a tag maps to
+// ExtensionSystem returns the system of a rom's file extension when a tag maps to
 // several systems, or an empty string.
-func extensionSystem(game string, systems []string) string {
+func ExtensionSystem(game string, systems []string) string {
 	if len(systems) < 2 {
 		return ""
 	}

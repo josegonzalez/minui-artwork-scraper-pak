@@ -156,7 +156,7 @@ func matchSystems(roms, systems []string, listings map[string]*Listing, all *Lis
 	matches := map[string]string{}
 	bySystem := map[string][]string{}
 	for _, rom := range roms {
-		if system := extensionSystem(rom, systems); system != "" {
+		if system := ExtensionSystem(rom, systems); system != "" {
 			bySystem[system] = append(bySystem[system], rom)
 		}
 	}

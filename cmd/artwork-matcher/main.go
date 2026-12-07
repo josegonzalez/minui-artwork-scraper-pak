@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/josegonzalez/minui-artwork-scraper-pak/internal/matcher"
+	"github.com/josegonzalez/minui-artwork-scraper-pak/internal/screenscraper"
 	"github.com/josegonzalez/minui-artwork-scraper-pak/internal/source"
 )
 
@@ -27,6 +28,14 @@ const (
 	exitUsage   = 2
 	// exitIncomplete means matches were written, but some may be missing.
 	exitIncomplete = 3
+	// exitCertificate means a download failed because the clock is wrong. It is the
+	// exit code of curl when a certificate check fails.
+	exitCertificate = 60
+)
+
+const (
+	sourceLibretro      = "libretro"
+	sourceScreenScraper = "screenscraper"
 )
 
 var foldersByType = map[string]string{
@@ -53,7 +62,46 @@ func run(args []string, stdout, stderr io.Writer) int {
 	cacheDir := flags.String("cache", "", "directory to cache listings in")
 	caFile := flags.String("cacert", "", "file with the certificates to check hosts against")
 	tokenFile := flags.String("token", "", "file with a GitHub token, ignored when it does not exist")
+	sourceName := flags.String("source", sourceLibretro, "where artwork comes from: libretro or screenscraper")
+	credentialsDir := flags.String("credentials", "", "folder with the ScreenScraper credential files")
+	romDir := flags.String("romdir", "", "rom folder the rom paths are relative to, read to hash roms for ScreenScraper")
+	region := flags.String("region", "", "ScreenScraper region to prefer, after the regions of a rom")
+	softName := flags.String("softname", "Artwork Scraper", "name ScreenScraper knows this software by")
+	fetchURL := flags.String("fetch", "", "download this ScreenScraper image to -output instead of matching")
 	if err := flags.Parse(args); err != nil {
+		return exitUsage
+	}
+
+	roots, err := readCertificates(*caFile)
+	if err != nil {
+		log.Print(err)
+		return exitFailure
+	}
+
+	if *fetchURL != "" {
+		client := newScreenScraperClient(roots, *credentialsDir, *softName)
+		return fetch(client, *fetchURL, *outputFile)
+	}
+
+	switch *sourceName {
+	case sourceLibretro:
+	case sourceScreenScraper:
+		if !screenscraper.IsArtType(*artType) {
+			log.Printf("unknown artwork type %q", *artType)
+			return exitUsage
+		}
+		lines, err := readLines(*romsFile)
+		if err != nil {
+			log.Print(err)
+			return exitFailure
+		}
+		client := newScreenScraperClient(roots, *credentialsDir, *softName)
+		client.CacheDir = *cacheDir
+		return matchScreenScraper(client, scrape{
+			tag: *tag, artType: *artType, region: *region, romDir: *romDir, lines: lines, output: *outputFile,
+		}, stdout)
+	default:
+		log.Printf("unknown source %q", *sourceName)
 		return exitUsage
 	}
 
@@ -69,11 +117,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitFailure
 	}
 	hosts, err := readLines(*hostsFile)
-	if err != nil {
-		log.Print(err)
-		return exitFailure
-	}
-	roots, err := readCertificates(*caFile)
 	if err != nil {
 		log.Print(err)
 		return exitFailure

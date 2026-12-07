@@ -1,0 +1,233 @@
+{
+	"header": {
+		"APIversion": "2.0",
+		"dateTime": "2026-12-07",
+		"commandRequested": "https://neoclone.screenscraper.fr/api2/jeuInfos.php",
+		"success": "true",
+		"error": ""
+	},
+	"response": {
+		"serveurs": {
+			"cpu1": "0",
+			"cpu2": "0",
+			"cpu3": "0",
+			"cpu4": "0",
+			"threadsmin": "3903",
+			"nbscrapeurs": "431",
+			"apiacces": "32225925",
+			"closefornomember": "0",
+			"closeforleecher": "0",
+			"maxthreadfornonmember": "256",
+			"threadfornonmember": "29",
+			"maxthreadformember": "4096",
+			"threadformember": "172"
+		},
+		"ssuser": {
+			"id": "",
+			"numid": "0",
+			"niveau": "0",
+			"contribution": "0",
+			"uploadsysteme": "0",
+			"uploadinfos": "0",
+			"romasso": "0",
+			"uploadmedia": "0",
+			"propositionok": "",
+			"propositionko": "",
+			"quotarefu": "",
+			"maxthreads": "1",
+			"maxdownloadspeed": "128",
+			"requeststoday": "0",
+			"requestskotoday": "0",
+			"maxrequestspermin": "3072",
+			"maxrequestsperday": "10000",
+			"maxrequestskoperday": "1000",
+			"visites": "0",
+			"datedernierevisite": "",
+			"favregion": ""
+		},
+		"jeu": {
+			"id": "3782",
+			"romid": "105746",
+			"notgame": "false",
+			"noms": [
+				{
+					"region": "ss",
+					"text": "Advance Wars"
+				},
+				{
+					"region": "us",
+					"text": "Advance Wars"
+				},
+				{
+					"region": "eu",
+					"text": "Advance Wars"
+				}
+			],
+			"systeme": {
+				"id": "12",
+				"text": "Game Boy Advance"
+			},
+			"rom": {
+				"romfilename": "Advance Wars (USA).gba",
+				"romsize": "4194304",
+				"romcrc": "DBEF116C",
+				"romregions": "us"
+			},
+			"medias": [
+				{
+					"type": "sstitle",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=sstitle(cn)",
+					"region": "cn",
+					"crc": "6ec7f44e",
+					"md5": "215799809a908da7036ff56090879e1e",
+					"sha1": "b84d4bd2f81ec4ef9b41be6c431f3b302eed03d6",
+					"size": "26010",
+					"format": "png"
+				},
+				{
+					"type": "sstitle",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=sstitle(de)",
+					"region": "de",
+					"crc": "52d4ad21",
+					"md5": "883d561cff2da043f27c25c282dfccaa",
+					"sha1": "a329a56681773a0439e5ef3f084a79073be1687e",
+					"size": "43574",
+					"format": "png"
+				},
+				{
+					"type": "sstitle",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=sstitle(wor)",
+					"region": "wor",
+					"crc": "6854b267",
+					"md5": "b90dbf1d98f16a29e7dd4eea693a914a",
+					"sha1": "87e7d3931ae38d400e4ba035e4d899cf45bf42ea",
+					"size": "39030",
+					"format": "png"
+				},
+				{
+					"type": "ss",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=ss(wor)",
+					"region": "wor",
+					"crc": "7819226b",
+					"md5": "31d836c14f108fd7074a1d8f8371bd02",
+					"sha1": "335b33cb0a5c55352f889de7a4e402a5f3886457",
+					"size": "6652",
+					"format": "png"
+				},
+				{
+					"type": "fanart",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=fanart",
+					"crc": "70ff1769",
+					"md5": "b703a4bcc42fa125061e4ed52d0b103e",
+					"sha1": "38a28eb3c8bd3d84b735cc62a96187bde6c10ce1",
+					"size": "257659",
+					"format": "jpg"
+				},
+				{
+					"type": "box-2D",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=box-2D(eu)",
+					"region": "eu",
+					"crc": "47818664",
+					"md5": "8a89d08b28388dd7680a916e74cfb869",
+					"sha1": "319c466955792e3755dc59a6ba008f328e1a5f94",
+					"size": "1053192",
+					"format": "png"
+				},
+				{
+					"type": "box-2D",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=box-2D(us)",
+					"region": "us",
+					"crc": "f871b5d6",
+					"md5": "e03e65357f7043c1a5fd2da477a66d82",
+					"sha1": "621a3ea6a4a0002025642d6457a84a99794660cb",
+					"size": "914708",
+					"format": "png"
+				},
+				{
+					"type": "mixrbv1",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=mixrbv1(eu)",
+					"region": "eu",
+					"crc": "bba71694",
+					"md5": "3ff92226f65945252c0f0da40e77f281",
+					"sha1": "e6a8871798a0b2e759cda7e99b9fb13424dfce97",
+					"size": "558443",
+					"format": "png"
+				},
+				{
+					"type": "mixrbv1",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=mixrbv1(us)",
+					"region": "us",
+					"crc": "8d2b7fa5",
+					"md5": "f98115fc828e6ee2e199490b5b2a907f",
+					"sha1": "9437fd79b1a94117babe1e737a98e9cf12e5dc96",
+					"size": "550865",
+					"format": "png"
+				},
+				{
+					"type": "mixrbv1",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=mixrbv1(wor)",
+					"region": "wor",
+					"crc": "bba71694",
+					"md5": "3ff92226f65945252c0f0da40e77f281",
+					"sha1": "e6a8871798a0b2e759cda7e99b9fb13424dfce97",
+					"size": "558443",
+					"format": "png"
+				},
+				{
+					"type": "mixrbv2",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=mixrbv2(cn)",
+					"region": "cn",
+					"crc": "67207529",
+					"md5": "8db7d3fc6f3bfe687dce022e8a6de861",
+					"sha1": "0833e158f4424592a80af7b91c8ed88acf6dc691",
+					"size": "747156",
+					"format": "png"
+				},
+				{
+					"type": "mixrbv2",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=mixrbv2(eu)",
+					"region": "eu",
+					"crc": "67207529",
+					"md5": "8db7d3fc6f3bfe687dce022e8a6de861",
+					"sha1": "0833e158f4424592a80af7b91c8ed88acf6dc691",
+					"size": "747156",
+					"format": "png"
+				},
+				{
+					"type": "mixrbv2",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=mixrbv2(us)",
+					"region": "us",
+					"crc": "ac8c2a51",
+					"md5": "885e8da7db7393dc903528009db9b1f2",
+					"sha1": "f54e1239969b47394e35d043d777b998666fafc5",
+					"size": "736738",
+					"format": "png"
+				},
+				{
+					"type": "mixrbv2",
+					"parent": "jeu",
+					"url": "https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=xxx&devpassword=yyy&softname=zzz&ssid=&sspassword=&systemeid=12&jeuid=3782&media=mixrbv2(wor)",
+					"region": "wor",
+					"crc": "67207529",
+					"md5": "8db7d3fc6f3bfe687dce022e8a6de861",
+					"sha1": "0833e158f4424592a80af7b91c8ed88acf6dc691",
+					"size": "747156",
+					"format": "png"
+				}
+			]
+		}
+	}
+}

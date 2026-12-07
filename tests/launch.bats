@@ -17,7 +17,7 @@ setup() {
     export FAKE_LIST_SELECTIONS="$BATS_TEST_TMPDIR/list-selections"
     export FAKE_GM_LOG="$BATS_TEST_TMPDIR/gm.log"
     export PATH="$BATS_TEST_DIRNAME/helpers/bin:$PATH"
-    unset IS_NEXT SHARED_USERDATA_PATH FAKE_KEYBOARD_VALUE FAKE_KEYBOARD_EXIT
+    unset IS_NEXT SHARED_USERDATA_PATH FAKE_KEYBOARD_VALUE FAKE_KEYBOARD_EXIT FAKE_LIST_LOG
 
     mkdir -p "$SDCARD_PATH/Roms/$ROM_FOLDER" "$USERDATA_PATH" "$LOGS_PATH" "$FAKE_CURL_DIR" "$FAKE_MATCHER_DIR"
     touch "$FAKE_PRESENTER_LOG" "$FAKE_GM_LOG"
@@ -37,7 +37,33 @@ teardown() {
     rm -f /tmp/action.list /tmp/action-output /tmp/cart-roms
     rm -f /tmp/image-width.list /tmp/image-width-output
     rm -f /tmp/images.list /tmp/images-output /tmp/confirm.list /tmp/confirm-output
+    rm -f /tmp/screenscraper-account.list /tmp/screenscraper-account-output /tmp/choice.list /tmp/choice-output
     rm -rf /tmp/artwork-host-state
+}
+
+SCREENSCRAPER_URL="https://neoclone.screenscraper.fr/api2/mediaJeu.php?jeuid=3782&media=box-2D%28us%29&systemeid=12"
+
+# use_screenscraper selects ScreenScraper, with developer credentials
+use_screenscraper() {
+    set_source screenscraper
+    mkdir -p "$USERDATA_PATH/$PAK_NAME"
+    echo "dev-id" >"$USERDATA_PATH/$PAK_NAME/screenscraper-dev-id"
+    echo "dev-password" >"$USERDATA_PATH/$PAK_NAME/screenscraper-dev-password"
+}
+
+screenscraper_matches() {
+    echo "$SDCARD_PATH/Artwork/.cache/matches/screenscraper/$ROM_FOLDER.$1.out.txt"
+}
+
+# make_fetchable URL lets the fake artwork-matcher download a ScreenScraper image
+make_fetchable() {
+    echo "$1" >>"$FAKE_MATCHER_DIR/available-urls"
+}
+
+# match_calls prints the number of times artwork-matcher matched roms, leaving out
+# the images it downloaded
+match_calls() {
+    grep -vc -e "-fetch " "$FAKE_MATCHER_DIR/calls" || true
 }
 
 PICO8_FOLDER="Pico-8 (P8)"
@@ -246,7 +272,7 @@ media_image() {
 }
 
 @test "settings_menu toggles the built-in hosts" {
-    printf '1\n2\ncancel\n' >"$FAKE_LIST_SELECTIONS"
+    printf '2\n3\ncancel\n' >"$FAKE_LIST_SELECTIONS"
     run settings_menu
     [ "$status" -eq 0 ]
     [ -f "$USERDATA_PATH/$PAK_NAME/libretro-host-disabled" ]
@@ -284,7 +310,7 @@ media_image() {
 }
 
 @test "settings_menu sets the minui image width" {
-    select_items 4 4 cancel
+    select_items 5 4 cancel
     run settings_menu
     [ "$status" -eq 0 ]
     [ "$(get_minui_image_width)" = "400" ]
@@ -1090,4 +1116,295 @@ media_image() {
     [ "$(last_message)" = "Stopped after copying 0 images" ]
     [ ! -f "$(cart_media_image game.p8)" ]
     [ ! -f /tmp/cart-roms ]
+}
+
+@test "get_source defaults to libretro and toggles to screenscraper" {
+    [ "$(get_source)" = "libretro" ]
+    [ "$(source_name)" = "Libretro" ]
+
+    toggle_source
+    [ "$(get_source)" = "screenscraper" ]
+    [ "$(source_name)" = "ScreenScraper" ]
+
+    toggle_source
+    [ "$(get_source)" = "libretro" ]
+    [ ! -f "$USERDATA_PATH/$PAK_NAME/source" ]
+
+    run set_source elsewhere
+    [ "$status" -ne 0 ]
+}
+
+@test "settings_menu lists the settings of the selected source" {
+    export FAKE_LIST_LOG="$BATS_TEST_TMPDIR/lists"
+    select_items 0 cancel
+    run settings_menu
+    [ "$status" -eq 0 ]
+    [ "$(get_source)" = "screenscraper" ]
+
+    expected="$(printf '%s\n' "--- settings" "Source: Libretro" "Custom host: none" "Libretro host: enabled" \
+        "GitHub host: enabled" "GitHub token: none" "MinUI image width: 300" \
+        "--- settings" "Source: ScreenScraper" "ScreenScraper account" "Preferred region: auto" \
+        "Mix style: mixrbv2" "MinUI image width: 300")"
+    [ "$(cat "$FAKE_LIST_LOG")" = "$expected" ]
+}
+
+@test "switching sources keeps the matches of both" {
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$GITHUB_URL"
+    make_available "$GITHUB_URL"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+
+    use_screenscraper
+    rm -f "$FAKE_MATCHER_DIR/response"
+    add_match "Advance Wars (USA).gba" "$SCREENSCRAPER_URL"
+    make_fetchable "$SCREENSCRAPER_URL"
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(match_calls)" -eq 2 ]
+
+    set_source libretro
+    run fetch_artwork "$ROM_FOLDER" boxart
+    use_screenscraper
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$(match_calls)" -eq 2 ]
+    [ -f "$(saved_matches boxart)" ]
+    [ -f "$(screenscraper_matches boxart)" ]
+}
+
+@test "changing the hosts leaves screenscraper matches alone" {
+    mkdir -p "$(dirname "$(screenscraper_matches boxart)")"
+    touch "$(screenscraper_matches boxart)"
+
+    toggle_host github
+    set_custom_host "https://mirror.example.com"
+    [ -f "$(screenscraper_matches boxart)" ]
+}
+
+@test "screenscraper_account_menu saves secrets without logging them" {
+    export FAKE_LIST_LOG="$BATS_TEST_TMPDIR/lists"
+    export FAKE_KEYBOARD_VALUE="  pass word  "
+    select_items 1 cancel
+    log="$(
+        exec 2>&1
+        set -x
+        screenscraper_account_menu
+    )"
+    [ "$(cat "$USERDATA_PATH/$PAK_NAME/screenscraper-dev-password")" = "pass word" ]
+    [ "$(last_message)" = "ScreenScraper developer password saved" ]
+    [ ! -f /tmp/keyboard-output ]
+    [[ "$log" == *"minui-keyboard"* ]]
+    [[ "$log" != *"pass word"* ]]
+    grep -q "Developer password: set" "$FAKE_LIST_LOG"
+    grep -q "Username: none" "$FAKE_LIST_LOG"
+
+    export FAKE_KEYBOARD_VALUE=""
+    select_items 1 cancel
+    run screenscraper_account_menu
+    [ "$(last_message)" = "ScreenScraper developer password cleared" ]
+    [ ! -f "$USERDATA_PATH/$PAK_NAME/screenscraper-dev-password" ]
+}
+
+@test "screenscraper_account_menu edits every credential" {
+    for index in 0 2 3; do
+        export FAKE_KEYBOARD_VALUE="value-$index"
+        select_items "$index" cancel
+        run screenscraper_account_menu
+        [ "$status" -eq 0 ]
+    done
+    [ "$(cat "$USERDATA_PATH/$PAK_NAME/screenscraper-dev-id")" = "value-0" ]
+    [ "$(cat "$USERDATA_PATH/$PAK_NAME/screenscraper-username")" = "value-2" ]
+    [ "$(cat "$USERDATA_PATH/$PAK_NAME/screenscraper-password")" = "value-3" ]
+}
+
+@test "has_screenscraper_dev_credentials needs both developer credentials" {
+    run has_screenscraper_dev_credentials
+    [ "$status" -ne 0 ]
+
+    mkdir -p "$USERDATA_PATH/$PAK_NAME"
+    echo "dev-id" >"$USERDATA_PATH/$PAK_NAME/screenscraper-dev-id"
+    run has_screenscraper_dev_credentials
+    [ "$status" -ne 0 ]
+
+    echo "dev-password" >"$USERDATA_PATH/$PAK_NAME/screenscraper-dev-password"
+    has_screenscraper_dev_credentials
+}
+
+@test "set_screenscraper_region forgets screenscraper matches and images" {
+    screenscraper_image="$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/boxart/aw.gba.png"
+    libretro_image="$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart/aw.gba.png"
+    mkdir -p "$(dirname "$screenscraper_image")" "$(dirname "$libretro_image")" "$(dirname "$(screenscraper_matches boxart)")"
+    touch "$screenscraper_image" "$libretro_image" "$(screenscraper_matches boxart)"
+    mkdir -p "$SDCARD_PATH/Artwork/.cache/screenscraper/12"
+    touch "$SDCARD_PATH/Artwork/.cache/screenscraper/12/lookup.json"
+
+    [ -z "$(get_screenscraper_region)" ]
+    set_screenscraper_region eu
+    [ "$(get_screenscraper_region)" = "eu" ]
+    [ ! -e "$screenscraper_image" ]
+    [ ! -e "$(screenscraper_matches boxart)" ]
+    [ -f "$libretro_image" ]
+    [ -f "$SDCARD_PATH/Artwork/.cache/screenscraper/12/lookup.json" ]
+
+    # setting the same region again keeps everything
+    mkdir -p "$(dirname "$screenscraper_image")"
+    touch "$screenscraper_image"
+    set_screenscraper_region eu
+    [ -f "$screenscraper_image" ]
+
+    run set_screenscraper_region mars
+    [ "$status" -ne 0 ]
+    [ "$(get_screenscraper_region)" = "eu" ]
+
+    set_screenscraper_region auto
+    [ -z "$(get_screenscraper_region)" ]
+    [ ! -f "$USERDATA_PATH/$PAK_NAME/screenscraper-region" ]
+}
+
+@test "settings_menu sets the preferred region and mix style" {
+    set_source screenscraper
+    [ "$(get_mix_style)" = "mixrbv2" ]
+
+    select_items 2 1 3 1 cancel
+    run settings_menu
+    [ "$status" -eq 0 ]
+    [ "$(get_screenscraper_region)" = "us" ]
+    [ "$(get_mix_style)" = "mixrbv1" ]
+    [ "$(last_message)" = "Mix style set to mixrbv1" ]
+
+    set_mix_style mixrbv2
+    [ ! -f "$USERDATA_PATH/$PAK_NAME/screenscraper-mix" ]
+    run set_mix_style poster
+    [ "$status" -ne 0 ]
+}
+
+@test "action_menu offers mix images only with screenscraper" {
+    select_items cancel
+    run action_menu "$ROM_FOLDER"
+    run grep -q "Download Mix as Artwork" /tmp/action.list
+    [ "$status" -ne 0 ]
+
+    set_source screenscraper
+    select_items 3
+    run action_menu "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ "$output" = "Download Mix as Artwork" ]
+}
+
+@test "fetch_artwork asks for screenscraper developer credentials" {
+    set_source screenscraper
+    add_rom "Advance Wars (USA).gba"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -ne 0 ]
+    [ "$(last_message)" = "Set the ScreenScraper developer id and password in Settings" ]
+    [ ! -f "$FAKE_MATCHER_DIR/calls" ]
+}
+
+@test "fetch_artwork matches and downloads with screenscraper" {
+    use_screenscraper
+    set_screenscraper_region eu
+    add_rom "Hacks/Advance Wars (USA).gba"
+    add_match "Hacks/Advance Wars (USA).gba" "$SCREENSCRAPER_URL"
+    make_fetchable "$SCREENSCRAPER_URL"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(last_message)" = "Copied 1 images for 1 roms" ]
+
+    call="$(head -n 1 "$FAKE_MATCHER_DIR/calls")"
+    [[ "$call" == "-source screenscraper -tag GBA -type boxart "* ]]
+    [[ "$call" == *"-romdir $SDCARD_PATH/Roms/$ROM_FOLDER "* ]]
+    [[ "$call" == *"-credentials $USERDATA_PATH/$PAK_NAME "* ]]
+    [[ "$call" == *"-region eu "* ]]
+    [[ "$call" == *"-cache $SDCARD_PATH/Artwork/.cache/screenscraper "* ]]
+    [ -f "$(screenscraper_matches boxart)" ]
+    [ ! -f "$(saved_matches boxart)" ]
+
+    [ "$(cat "$FAKE_MATCHER_DIR/fetches")" = "$SCREENSCRAPER_URL" ]
+    [[ "$(tail -n 1 "$FAKE_MATCHER_DIR/calls")" == *"-credentials $USERDATA_PATH/$PAK_NAME -softname "* ]]
+    [ ! -f "$FAKE_CURL_DIR/requests" ]
+    [ -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/boxart/Hacks/Advance Wars (USA).gba.png" ]
+    [ ! -d "$SDCARD_PATH/Artwork/$ROM_FOLDER/boxart" ]
+    [ "$(cat "$SDCARD_PATH/Roms/$ROM_FOLDER/Hacks/.media/Advance Wars (USA).png")" = "png:$SCREENSCRAPER_URL" ]
+}
+
+@test "fetch_artwork downloads mix images as their own art type" {
+    use_screenscraper
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$SCREENSCRAPER_URL"
+    make_fetchable "$SCREENSCRAPER_URL"
+
+    run fetch_artwork "$ROM_FOLDER" "$(get_mix_style)"
+    [ "$status" -eq 0 ]
+    [[ "$(head -n 1 "$FAKE_MATCHER_DIR/calls")" == *"-type mixrbv2 "* ]]
+    [ -f "$(screenscraper_matches mixrbv2)" ]
+    [ -f "$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/mixrbv2/Advance Wars (USA).gba.png" ]
+}
+
+@test "fetch_artwork reports a wrong clock for screenscraper downloads" {
+    use_screenscraper
+    add_rom "Advance Wars (USA).gba"
+    add_match "Advance Wars (USA).gba" "$SCREENSCRAPER_URL"
+    echo 60 >"$FAKE_MATCHER_DIR/fetch-exit-code"
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -ne 0 ]
+    [ "$(last_message)" = "Secure connection failed, check the date and time" ]
+}
+
+@test "fetch_artwork skips screenscraper after failed downloads" {
+    use_screenscraper
+    for rom in A B C D; do
+        add_rom "$rom (USA).gba"
+        add_match "$rom (USA).gba" "$SCREENSCRAPER_URL&rom=$rom"
+    done
+
+    run fetch_artwork "$ROM_FOLDER" boxart
+    [ "$status" -eq 0 ]
+    [ "$(wc -l <"$FAKE_MATCHER_DIR/fetches" | tr -d ' ')" -eq 3 ]
+    [ "$(last_message)" = "Copied 0 images for 4 roms (4 failed)" ]
+}
+
+@test "select_images_to_delete deletes screenscraper copies" {
+    add_image ".media/aw.png"
+    for art_type in boxart mixrbv2; do
+        mkdir -p "$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/$art_type"
+        touch "$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/$art_type/aw.gba.png"
+    done
+    select_items 0 0
+
+    run select_images_to_delete "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ ! -e "$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/boxart/aw.gba.png" ]
+    [ ! -e "$SDCARD_PATH/Artwork/$ROM_FOLDER/screenscraper/mixrbv2/aw.gba.png" ]
+}
+
+@test "delete_all_images removes screenscraper matches" {
+    matches_directory="$SDCARD_PATH/Artwork/.cache/matches/screenscraper"
+    mkdir -p "$matches_directory"
+    touch "$matches_directory/$ROM_FOLDER.in.txt" "$(screenscraper_matches boxart)" "$matches_directory/Other (GB).boxart.out.txt"
+    select_items 0
+
+    run delete_all_images "$ROM_FOLDER"
+    [ "$status" -eq 0 ]
+    [ ! -e "$matches_directory/$ROM_FOLDER.in.txt" ]
+    [ ! -e "$(screenscraper_matches boxart)" ]
+    [ -f "$matches_directory/Other (GB).boxart.out.txt" ]
+}
+
+@test "clear_url_cache removes screenscraper lookups and matches" {
+    mkdir -p "$SDCARD_PATH/Artwork/.cache/screenscraper/12" "$SDCARD_PATH/Artwork/.cache/matches/screenscraper"
+    run clear_url_cache
+    [ -z "$(ls "$SDCARD_PATH/Artwork/.cache")" ]
+}
+
+@test "screenscraper_softname includes the pak version" {
+    PAK_DIR="$BATS_TEST_TMPDIR/pak"
+    mkdir -p "$PAK_DIR"
+    echo '{"version": "1.2.3"}' >"$PAK_DIR/pak.json"
+    [ "$(screenscraper_softname)" = "Artwork Scraper 1.2.3" ]
+
+    rm "$PAK_DIR/pak.json"
+    [ "$(screenscraper_softname)" = "Artwork Scraper" ]
 }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-MinUI Artwork Scraper is a shell script-based application, with a Go binary for matching, packaged as a MinUI `.pak` for handheld gaming devices. It automatically downloads game artwork from the Libretro Thumbnails Server, the `libretro-thumbnails` GitHub repositories, or a user-configured custom host based on ROM names.
+MinUI Artwork Scraper is a shell script-based application, with a Go binary for matching, packaged as a MinUI `.pak` for handheld gaming devices. It automatically downloads game artwork from the Libretro Thumbnails Server, the `libretro-thumbnails` GitHub repositories, a user-configured custom host, or ScreenScraper, based on ROM names.
 
 ## Key Commands
 
@@ -54,6 +54,7 @@ To test on a device, you need:
    - Handles artwork fetching and caching
    - Runs `artwork-matcher` to match ROMs to artwork
    - Image downloading from the enabled thumbnail hosts (custom, Libretro, GitHub), skipping a host for the rest of a run after 3 failed downloads with no success
+   - A `source` setting picks the Libretro hosts (default) or ScreenScraper. With ScreenScraper, images are downloaded through `artwork-matcher -fetch`, tracked as a single host, and a "Download Mix as Artwork" action is added
    - Progress screens use `show_progress`, which shows a `STOP` button on B. Pressing it kills the running `artwork-matcher` or `curl` (started through `run_cancellable`) and returns to the emulator list
    - Image processing and placement in `.res` (MinUI) or `.media` (NextUI) folders
    - PICO-8 folders (tagged `P8`, `PICO` or `PICO8`) get a "Copy Cart Images" action instead, which copies `.p8.png` carts unchanged as their own artwork without matching or downloading
@@ -61,15 +62,18 @@ To test on a device, you need:
 2. **artwork-matcher** (`cmd/artwork-matcher`) - Go binary, standard library only, ported from `libretro-image-matching-server`
    - `internal/matcher`: matches ROM filenames to thumbnail names
    - `internal/source`: lists thumbnails from the custom, GitHub and Libretro hosts, and caches the listings
+   - `internal/screenscraper`: looks up ROMs on ScreenScraper (`jeuInfos.php`, then `jeuRecherche.php` matched with `internal/matcher`), hashing files up to 64 MB, and downloads its images. Folder tags map to ScreenScraper systems through the libretro system names of `matcher.Systems`
+   - `-source screenscraper` matches with ScreenScraper, reading the credentials from the files in `-credentials` and hashing ROMs under `-romdir`. `-fetch <url> -output <file>` downloads one ScreenScraper image, adding the credentials, converting jpeg to png, and exiting 60 like curl when the clock is wrong
    - Input: ROM paths relative to the emulator folder, one per line, each optionally followed by a tab and its `map.txt` display name, which is matched before the filename. ROMs in subfolders are matched by their filename
    - Output: Tab-delimited file with ROM name to artwork URL mappings. Messages for the user go to stdout, logs to stderr
    - Exit codes: 0 complete, 1 no listing available, 2 invalid usage, 3 some matches may be missing (used for the run, but not cached)
 
 3. **Caching Strategy**
-   - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`, cleared when the thumbnail hosts change
+   - Match cache: `$SDCARD_PATH/Artwork/.cache/matches/`, cleared when the thumbnail hosts change. ScreenScraper matches are in its `screenscraper/` subfolder, cleared when the preferred region changes
+   - ScreenScraper lookups and ROM hashes: `$SDCARD_PATH/Artwork/.cache/screenscraper/`, games kept until the URL cache is cleared, misses retried after a week
    - Thumbnail listings: `$SDCARD_PATH/Artwork/.cache/listings/`, fetched again after a day
-   - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/`, in the same subfolders as their ROMs
-   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`, `minui-image-width`). `launch.sh` runs with `set -x`, so never put the token in a variable or argument
+   - Downloaded images: `$SDCARD_PATH/Artwork/{ROM_FOLDER}/{ART_TYPE}/` (`{ROM_FOLDER}/screenscraper/{ART_TYPE}/` for ScreenScraper), in the same subfolders as their ROMs
+   - User configuration: `$USERDATA_PATH/Artwork Scraper/` (`source`, `custom-host`, `libretro-host-disabled`, `github-host-disabled`, `github-token`, `minui-image-width`, `screenscraper-dev-id`, `screenscraper-dev-password`, `screenscraper-username`, `screenscraper-password`, `screenscraper-region`, `screenscraper-mix`). `launch.sh` runs with `set -x`, so never put the GitHub token or the ScreenScraper credentials in a variable or argument, and `artwork-matcher` never logs a url or error holding them
 
 4. **Platform Detection**
    - Supports `arm` and `arm64` architectures
@@ -83,6 +87,7 @@ To test on a device, you need:
 - **GitHub API**: lists the thumbnails in the `libretro-thumbnails` repositories
 - **libretro-database**: the FinalBurn Neo dat with the titles of arcade short names
 - **Image Sources**: A custom host (same layout as the Libretro Thumbnails Server), the Libretro Thumbnails Server (`https://thumbnails.libretro.com`), and the `libretro-thumbnails` GitHub repositories (`https://raw.githubusercontent.com/libretro-thumbnails/<System_Name>/HEAD/...`)
+- **ScreenScraper API** (`https://api.screenscraper.fr/api2`): needs user-supplied developer credentials, with an optional user account
 - **Platform Tools**: `minui-list`, `minui-presenter`, `minui-keyboard`, `gm` (GraphicsMagick) - UI and image processing
 
 ### Key Environment Variables
@@ -96,7 +101,7 @@ To test on a device, you need:
 
 - MinUI requires images to be resized (uses `graphicsmagick`), to 300px wide by default or a width picked from `MINUI_IMAGE_WIDTHS` in Settings
 - NextUI handles scaling in software
-- Supported art types: `snap` (default), `title`, `boxart`
+- Supported art types: `snap` (default), `title`, `boxart`, and with ScreenScraper `mixrbv2` or `mixrbv1`
 
 ### Dependencies
 

@@ -58,16 +58,28 @@ type Client struct {
 
 // NewClient returns a client that checks certificates against the given roots.
 func NewClient(roots *x509.CertPool) *Client {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{RootCAs: roots}
-	transport.DialContext = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
-
 	return &Client{
 		githubAPI:   defaultGitHubAPI,
 		datURL:      defaultDatURL,
-		http:        &http.Client{Transport: transport, Timeout: 60 * time.Second},
+		http:        NewHTTPClient(roots),
 		unavailable: map[string]error{},
 	}
+}
+
+// NewHTTPClient returns an http client that checks certificates against the given
+// roots, or the certificates of the system when there are none.
+func NewHTTPClient(roots *x509.CertPool) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: roots}
+	transport.DialContext = (&net.Dialer{Timeout: 10 * time.Second}).DialContext
+	return &http.Client{Transport: transport, Timeout: 60 * time.Second}
+}
+
+// IsExpired reports whether an error is a certificate that is expired or not valid
+// yet, which on a host known to have valid certificates means the clock is wrong.
+func IsExpired(err error) bool {
+	var invalid x509.CertificateInvalidError
+	return errors.As(err, &invalid) && invalid.Reason == x509.Expired
 }
 
 // get fetches a url. A server that cannot be reached is not tried again.
@@ -88,8 +100,7 @@ func (c *Client) get(rawURL, token string) ([]byte, error) {
 	log.Printf("fetching %s", rawURL)
 	response, err := c.http.Do(request)
 	if err != nil {
-		var invalid x509.CertificateInvalidError
-		if c.isBuiltIn(request.URL) && errors.As(err, &invalid) && invalid.Reason == x509.Expired {
+		if c.isBuiltIn(request.URL) && IsExpired(err) {
 			err = fmt.Errorf("%w: %w", ErrClock, err)
 		}
 		c.unavailable[server] = err
